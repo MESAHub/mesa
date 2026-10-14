@@ -1,4 +1,4 @@
-include ../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 # Build
 

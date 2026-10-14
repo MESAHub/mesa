@@ -1,9 +1,17 @@
 program binary_run
-
-   use run_binary, only: do_run_binary
+   use binary_lib, only: run1_binary
+   use run_star_extras
+   use run_binary_extras
 
    implicit none
 
-   call do_run_binary(.true.)
+   integer :: ierr
+
+   call run1_binary(.true., &
+      ! star extras
+      extras_controls, &
+      ! binary extras
+      extras_binary_controls, &
+      ierr)
 
 end program binary_run

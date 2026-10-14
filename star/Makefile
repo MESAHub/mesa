@@ -1,4 +1,4 @@
-include ../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 # Build
 
@@ -214,10 +214,10 @@ SRCS += private/pgstar_stub.f90
 EXTERNAL_DEPENDS_ON :=
 endif
 
-SRCS_CHECK = job/run_star.f90 test/src/run.f90 test/src/run_star_extras.f90
+SRCS_CHECK = test/src/run.f90 test/src/run_star_extras.f90
 INTERNAL_DEPENDS_ON := const utils math mtx neu num colors kap eos rates net chem interp_1d interp_2d star_data ionization atm turb auto_diff forum
 BINTYPE := lib
-INCLUDE_DIRS := -Iprivate -Ipublic -Idefaults -Ijob
+INCLUDE_DIRS := private public defaults job
 CHECK_FILTER_PROG := grep 'stop because star_age >= max_age'
 
 # Testing

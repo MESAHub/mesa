@@ -1,22 +1,16 @@
 # Don't forget to update the documentation when you change something here!
-# Makefile sanity
-MAKEFLAGS += --no-builtin-rules
-MAKEFLAGS += --no-builtin-variables
 
-.DELETE_ON_ERROR:
-.SHELLFLAGS := -eu -c
-.DEFAULT_GOAL := all
-.PHONY: clean print-mesa-deps install all check extract-data
+ifneq ($(MANUAL_DIRS),true)
+BUILD_DIR_MODULE := $(BUILD_DIR)/$(MODULE_NAME)
+endif
+BUILD_DIR_$(MODULE_NAME) := $(BUILD_DIR_MODULE)
+MODULE_PATH_$(MODULE_NAME) := $(MODULE_PATH)
 
-NOCOMPILE := $(or \
-  $(filter clean,$(MAKECMDGOALS)), \
-  $(filter print-mesa-deps,$(MAKECMDGOALS)), \
-  $(filter extract-data,$(MAKECMDGOALS)), \
-)
-
-include $(MAKE_DIR)/helpers.mk
-include $(MAKE_DIR)/setup-builddir.mk
-BUILD_DIR_MODULE := $(BUILD_DIR_)/$(MODULE_NAME)
+ifeq ($(TYPE),module)
+  MODULE_TARGETS += $(MODULE_NAME)
+else ifeq ($(TYPE),tool)
+  TOOL_TARGETS += $(MODULE_NAME)
+endif
 
 ifeq ($(NOCOMPILE),)
   include $(MAKE_DIR)/setup-depends.mk
@@ -25,7 +19,6 @@ ifeq ($(NOCOMPILE),)
     $(error Missing module name)
   endif
 
-  INCLUDE_DIRS ?= -Iprivate -Ipublic
   ifeq ($(COMPILER),gfortran)
     include $(MAKE_DIR)/compile-settings-gnu.mk
   else
@@ -44,19 +37,25 @@ ifeq ($(NOCOMPILE),)
     $(error Unknown or unset BINTYPE)
   endif
 
-  ALL_DEPS += $(OBJ_OUT) $(MODULES) $(INSTALL_INCLUDES_BUILD)
+  ifeq ($(DYNAMIC),yes)
+  $(MODULE_NAME)_REC_OBJ_OUT := $(OBJ_OUT)
+  else
+  $(MODULE_NAME)_REC_OBJ_OUT := $(sort $(foreach DEP_MODULE,$(INTERNAL_DEPENDS_ON),$($(DEP_MODULE)_REC_OBJ_OUT)) $(OBJ_OUT))
+  endif
 
-  all: $(ALL_DEPS)
+  define module-targets
+  $(MODULE_NAME): $(OBJ_OUT) $(INSTALL_INCLUDES_BUILD)
 
-  install: $(INSTALL_COMMANDS)
+  $(MODULE_NAME)-install: $(INSTALL_COMMANDS)
+
+  $(MODULE_NAME)-extract-data: $(EXTRACT_DATA_COMMANDS)
+  endef
+
+  $(eval $(module-targets))
 
   include $(MAKE_DIR)/check.mk
+
 endif
 
-extract-data: $(EXTRACT_DATA_COMMANDS)
-
-clean:
+$(MODULE_NAME)-clean:
 	@rm -rf $(BUILD_DIR_MODULE)
-
-print-mesa-deps:
-	@echo $(INTERNAL_DEPENDS_ON)

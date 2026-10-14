@@ -1,4 +1,4 @@
-include ../../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 MODULE_NAME := ionization-preprocessor
 SRCS := src/def_args.f90 \
@@ -16,19 +16,8 @@ SRCS := src/def_args.f90 \
         src/root_chi.f90 \
         src/root_vex.f90 \
 	src/main.f90
-SRCS_CHECK :=
-INTERNAL_DEPENDS_ON := ionization
-EXTERNAL_DEPENDS_ON :=
-CHECK_RESULTS_GOLDEN :=
-INCLUDE_DIRS := -Isrc
-
-# Install
-
-MODULES :=
-INSTALL_INCLUDES :=
+INTERNAL_DEPENDS_ON := utils ionization
+INCLUDE_DIRS := src
 BINTYPE := executable
 
-include ../../make/Makefile
-
-build-data:
-
+include $(MAKE_DIR)/Makefile

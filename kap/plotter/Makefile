@@ -1,25 +1,17 @@
-include ../../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 MODULE_NAME := kap-plotter
 SRCS := src/kap_plotter.f90
-SRCS_CHECK :=
-INTERNAL_DEPENDS_ON := kap
-EXTERNAL_DEPENDS_ON :=
-CHECK_RESULTS_GOLDEN :=
-INCLUDE_DIRS := -Isrc
-
-# Install
-
-MODULES :=
-INSTALL_INCLUDES :=
+INTERNAL_DEPENDS_ON := const utils math num eos chem kap
+INCLUDE_DIRS := src
 BINTYPE := executable
 
-include ../../make/Makefile
+include $(MAKE_DIR)/Makefile
 
-kap_plotter.dat: $(OBJ_OUT)
-	$(OBJ_OUT)
+$(MODULE_PATH_kap-plotter)/kap_plotter.dat: $(OBJ_OUT)
+	cd $(MODULE_PATH_kap-plotter); ../../$(OBJ_OUT)
 
-plot: kap_plotter.dat
-	./plotter.py
+kap-plot: $(MODULE_PATH_kap-plotter)/kap_plotter.dat
+	cd $(MODULE_PATH_kap-plotter); ./plotter.py
 
-.PHONY: plot
+.PHONY: kap-plot

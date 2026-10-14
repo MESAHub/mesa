@@ -28,3 +28,8 @@ jobs:
           DYNAMIC: ${{ matrix.dynamic }}
         with:
           sdk: ${{matrix.sdk}}
+
+      - name: Test all tools compile
+        env:
+          DYNAMIC: ${{ matrix.dynamic }}
+        run: make all-tools
