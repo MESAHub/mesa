@@ -283,3 +283,28 @@
       ! ::
 
     use_hydro_merge_limits_in_mesh_plan = .false.
+
+
+! Solver
+! ======
+
+      ! solver_use_T_reference
+      ! ~~~~~~~~~~~~~~~~~~~~~~
+      ! During solver iterations, calculate the trial temperature from the
+      ! temperature at the start of the solver call and the logarithmic
+      ! temperature correction. This avoids losing small corrections when
+      ! adding them to the absolute value of lnT.
+      !
+      ! ::
+
+    solver_use_T_reference = .false.
+
+      ! solver_max_T_correction_factor
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! For a factor greater than one, shorten the coupled Newton correction
+      ! so that T in each cell stays between T_old/factor and T_old*factor.
+      ! T_old is the temperature at the current solver iteration.
+      !
+      ! ::
+
+    solver_max_T_correction_factor = 0d0

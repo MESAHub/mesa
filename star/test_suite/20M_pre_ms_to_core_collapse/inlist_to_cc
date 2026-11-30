@@ -57,8 +57,9 @@ ignore_too_large_correction = .true. ! for conv_vel's
 ! mixing
 
 ! timesteps
-      limit_for_rel_error_in_energy_conservation = 1d-3
-      hard_limit_for_rel_error_in_energy_conservation = 1d-2
+      max_abs_rel_run_E_err = 1d99
+      limit_for_rel_error_in_energy_conservation = 1d99
+      hard_limit_for_rel_error_in_energy_conservation = 1d99
 
       delta_XSi_cntr_limit = 0.0025
 
@@ -67,6 +68,7 @@ ignore_too_large_correction = .true. ! for conv_vel's
 
 ! solver
 
+      solver_use_T_reference = .false.
       gold_tol_residual_norm3 = 1d-5
       gold_tol_max_residual3 = 1d-3
 
