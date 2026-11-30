@@ -311,7 +311,6 @@
 
       use_gold_tolerances = .true.
       solver_use_T_reference = .true.
-      solver_damping_on_retry = .false.
       tol_correction_high_T_limit = 1d9 ! Switch to lower tol at high temp for large Mass
       gold_solver_iters_timestep_limit = 20
 
@@ -322,7 +321,6 @@
       convergence_ignore_equL_residuals = .false.
       make_gradr_sticky_in_solver_iters = .true.
       xa_scale = 1d-5
-      iter_for_resid_tol2 = 10
       min_timestep_limit = 1d-12 ! (seconds) ! 1d-20 if things are sticky
 
       warn_rates_for_high_temp = .true.
