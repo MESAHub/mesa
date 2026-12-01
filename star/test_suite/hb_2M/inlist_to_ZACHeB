@@ -37,7 +37,7 @@
       use_gold2_tolerances = .true.
 
       energy_eqn_option = 'dedt'
-      make_gradr_sticky_in_solver_iters = .true.
+      convergence_ignore_equL_residuals = .true. ! needed during flash
       set_rho_to_dm_div_dV = .false.
      
       initial_mass = 2
