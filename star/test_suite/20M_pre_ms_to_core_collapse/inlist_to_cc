@@ -57,9 +57,15 @@ ignore_too_large_correction = .true. ! for conv_vel's
 ! mixing
 
 ! timesteps
-      max_abs_rel_run_E_err = 1d99
-      limit_for_rel_error_in_energy_conservation = 1d99
-      hard_limit_for_rel_error_in_energy_conservation = 1d99
+
+      ! Relax the energy error limits on timesteps for core collapse. 
+      ! If one is concerned about energy conservation, tighten these limits
+      ! and the solver residual tolerances (see inlist_common). 
+      ! Be careful, some timesteps can be difficult or impossible to converge
+      ! with tight energy constraints.
+      max_abs_rel_run_E_err = 1d99 ! this is the MESA default (same as -1)
+      limit_for_rel_error_in_energy_conservation = 1d99 ! default is 1d-3
+      hard_limit_for_rel_error_in_energy_conservation = 1d99 ! default is 1d-4
 
       delta_XSi_cntr_limit = 0.0025
 
