@@ -18,7 +18,7 @@
 ! ***********************************************************************
 
       module rates_support
-      use const_def, only: dp, qp, use_mesa_temp_cache, missing_value, ln10
+      use const_def, only: dp, qp, use_mesa_temp_cache, missing_value, ln10, ln10_qp
       use math_lib
       use rates_def
       use utils_lib, only: mv, switch_str, mesa_error
@@ -159,8 +159,7 @@
                dt = logtemp - logttab(k)
             else
                ! Preserve local changes lost by subtracting absolute logarithms.
-               dt = real(log(real(btemp,kind=qp)/real(ttab(k),kind=qp))/ &
-                  real(ln10,kind=qp),kind=dp)
+               dt = real(log(real(btemp,kind=qp)/real(ttab(k),kind=qp))*(1.0_qp/ln10_qp),kind=dp)
             end if
 
             do i = r1,r2
