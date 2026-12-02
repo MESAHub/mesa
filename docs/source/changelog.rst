@@ -73,6 +73,19 @@ conserving total angular momentum. See
 Bug Fixes
 ---------
 
+When ``add_double_points_to_pulse_data`` is enabled, the composition
+gradient used to place double points (see
+:ref:`reference/controls:threshold_grad_mu_for_double_point`) is now
+evaluated from the mean molecular weight of the composition alone,
+``abar/(1 + zbar)``, rather than from ``mu`` (which includes the free
+electrons supplied by the EOS). Previously, partial ionization zones
+could trigger double points where the composition is uniform,
+introducing spurious density discontinuities into exported pulsation
+models; as faces crossed the threshold from one model to the next,
+oscillation frequencies could jump discontinuously. Pulsation models
+with double points may therefore differ from those written by earlier
+versions.
+
 Fixed a regex parsing issue in `shmesa change` that prevented controls like
 `x_ctrl(1)` from being parsed correctly.
 
@@ -164,7 +177,7 @@ Fixed a small bug where diffusive overshooting (overmixing) routines did not
 respect changes to the mixing length set by ``other_alpha_mlt``, and used the
 ``mixing_length_alpha`` instead. See `gh-1003 <https://github.com/MESAHub/mesa/pull/1003>`_.
 
-The parameter ``report_max_infall_inside_fe_core`` was ignored in versions r25.12.1 and r26.4.1 and always had it's default value. See `gh-981 https://github.com/MESAHub/mesa/pull/981`_.
+The parameter ``report_max_infall_inside_fe_core`` was ignored in versions r25.12.1 and r26.4.1 and always had it's default value. See `gh-981 <https://github.com/MESAHub/mesa/pull/981>`_.
 
 ``fe_core_infall_limit`` now obeys ``when_to_stop_rtol`` and ``when_to_stop_atol`` again (broken since r11532).
 

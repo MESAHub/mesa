@@ -164,6 +164,8 @@
          contains
 
          subroutine do_solver_work
+            integer :: i_lnT, k_max_dlnT
+            real(dp) :: max_dlnT, dlnT_limit
             include 'formats'
 
             err_msg = ''
@@ -419,6 +421,18 @@
                if (ierr /= 0) then  ! correction cannot be fixed
                   call oops('correction rejected by Bdomain')
                   exit iter_loop
+               end if
+
+               i_lnT = s% i_lnT
+               if (s% solver_max_T_correction_factor > 1d0 .and. i_lnT > 0 .and. i_lnT <= nvar) then
+                  k_max_dlnT = maxloc(abs(soln(i_lnT,1:nz)*s% x_scale(i_lnT,1:nz)), dim=1)
+                  max_dlnT = abs(soln(i_lnT,k_max_dlnT)*s% x_scale(i_lnT,k_max_dlnT))
+                  dlnT_limit = log(s% solver_max_T_correction_factor)
+                  if (correction_factor*max_dlnT > dlnT_limit) then
+                     correction_factor = dlnT_limit/max_dlnT
+                     if (s% trace_solver_damping) write(*,4) 'temperature correction limit', &
+                        s% model_number, iter, k_max_dlnT, correction_factor
+                  end if
                end if
 
                if (min_corr_coeff < 1d0) then
