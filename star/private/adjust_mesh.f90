@@ -59,6 +59,7 @@
             xq_old, xq_new, dq_new
          real(dp), pointer :: gvals(:,:), gvals1(:)
          integer, pointer :: which_gval(:) , comes_from(:), cell_type(:)
+         integer, allocatable :: old_face(:)
          logical, pointer :: do_not_split(:)
          character (len=32) :: gval_names(max_allowed_gvals)
          logical, dimension(max_allowed_gvals) :: &
@@ -338,6 +339,7 @@
          end if
 
          if (dbg_remesh .or. dbg) write(*,*) 'call set_types_of_new_cells'
+         allocate(old_face(nz))
          call set_types_of_new_cells(cell_type, ierr)
          if (ierr /= 0) then
             if (dbg) write(*,*) 'set_types_of_new_cells ierr'
@@ -354,6 +356,7 @@
          s% dq(nz) = 1d0 - sum(s% dq(1:nz-1))
          if (s% dq(nz) <= 0) then
             write(*,1) 'fix s% dq(nz) <= 0', s% dq(nz), sum(s% dq(1:nz))
+            old_face = 0  ! renormalizing all cell masses moves the planned faces
             s% dq(nz) = dq_new(nz)
             s% dq(1:nz) = s% dq(1:nz)/sum(s% dq(1:nz))
             s% dq(nz) = 1d0 - sum(s% dq(1:nz-1))
@@ -406,11 +409,11 @@
 
          call do_mesh_adjust( &
             s, nz, nz_old, prv% xh, prv% xa, &
-            prv% energy, prv% eta, prv% lnd, prv% lnPgas, &
+            prv% energy, prv% eta, prv% lnd, prv% lnPeos, &
             prv% j_rot, prv% i_rot, prv% omega, prv% D_omega, &
             prv% mlt_vc, prv% lnT, prv% w, specific_PE, specific_KE, &
-            prv% m, prv% r, prv% rho, prv% dPdr_dRhodr_info, prv% D_mix, &
-            cell_type, comes_from, prv% dq, xq_old, s% xh, s% xa, s% dq, xq_new, ierr)
+            prv% m, prv% r, prv% rho, prv% cgrav, prv% dPdr_dRhodr_info, prv% D_mix, &
+            cell_type, comes_from, old_face, prv% dq, xq_old, s% xh, s% xa, s% dq, xq_new, ierr)
          if (ierr /= 0) then
             s% retry_message = 'do_mesh_adjust failed in mesh_adjust'
             if (s% report_ierr) write(*, *) s% retry_message
@@ -527,6 +530,9 @@
 
             do k=1,nz_new
                k_old = comes_from(k)
+               ! Match old and new outer faces by mass coordinate before set_xqs recomputes xq_new from dq.
+               old_face(k) = 0
+               if (xq_new(k) == xq_old(k_old)) old_face(k) = k_old
                new_type = -111
                if (xq_new(k) < xq_old(k_old)) then
                   write(*,*) 'xq_new(k) < xq_old(k_old)'

@@ -2234,20 +2234,22 @@
       end function cell_specific_KE_qp
 
 
-      real(dp) function cell_specific_PE(s,k,d_dlnR00,d_dlnRp1)
+      real(dp) function cell_specific_PE(s,k,d_dlnR00,d_dlnRp1,radii)
          type (star_info), pointer :: s
          integer, intent(in) :: k
          real(dp), intent(out) :: d_dlnR00,d_dlnRp1
-         cell_specific_PE = cell_specific_PE_qp(s,k,d_dlnR00,d_dlnRp1)
+         real(dp), intent(in), optional :: radii(2)
+         cell_specific_PE = cell_specific_PE_qp(s,k,d_dlnR00,d_dlnRp1,radii)
       end function cell_specific_PE
 
 
-      real(qp) function cell_specific_PE_qp(s,k,d_dlnR00,d_dlnRp1)
+      real(qp) function cell_specific_PE_qp(s,k,d_dlnR00,d_dlnRp1,radii)
          ! for consistency with dual cells at faces, <m/r>_cntr => (m(k)/r(k) + m(k+1)/r(k+1))/2 /= m_cntr/r_cntr
          ! i.e., use avg of m/r at faces of cell rather than ratio of cell center mass over cell center r.
          type (star_info), pointer :: s
          integer, intent(in) :: k
          real(dp), intent(out) :: d_dlnR00,d_dlnRp1
+         real(dp), intent(in), optional :: radii(2)
          real(qp) :: qhalf, rp1, r00, mp1, m00, Gp1, G00, gravp1, grav00, Mbar
          real(dp) :: d_grav00_dlnR00, d_gravp1_dlnRp1
          include 'formats'
@@ -2266,6 +2268,11 @@
             mp1 = s% m_grav(k+1)
             Gp1 = s% cgrav(k+1)
          end if
+         r00 = s% r(k)
+         if (present(radii)) then
+            r00 = radii(1)
+            rp1 = radii(2)
+         end if
          if (rp1 <= 0d0) then
             gravp1 = 0d0
             d_gravp1_dlnRp1 = 0d0
@@ -2273,7 +2280,6 @@
             gravp1 = -Gp1*mp1/rp1
             d_gravp1_dlnRp1 = -gravp1
          end if
-         r00 = s% r(k)
          m00 = s% m_grav(k)
          G00 = s% cgrav(k)
          grav00 = -G00*m00/r00

@@ -44,11 +44,11 @@
 
       subroutine do_mesh_adjust( &
             s, nz, nz_old, xh_old, xa_old, &
-            energy_old, eta_old, lnd_old, lnPgas_old, &
+            energy_old, eta_old, lnd_old, lnPeos_old, &
             j_rot_old, i_rot_old, omega_old, D_omega_old, &
             mlt_vc_old, lnT_old, w_old, specific_PE_old, specific_KE_old, &
-            old_m, old_r, old_rho, dPdr_dRhodr_info_old, D_mix_old, &
-            cell_type, comes_from, dq_old, xq_old, xh, xa, dq, xq, ierr)
+            old_m, old_r, old_rho, cgrav_old, dPdr_dRhodr_info_old, D_mix_old, &
+            cell_type, comes_from, old_face, dq_old, xq_old, xh, xa, dq, xq, ierr)
          use chem_lib, only: basic_composition_info
          use interp_1d_def
          use interp_1d_lib
@@ -57,11 +57,12 @@
          type (star_info), pointer :: s
          integer, intent(in) :: nz, nz_old
          integer, dimension(:) :: cell_type, comes_from
+         integer, intent(in) :: old_face(:)
          real(dp), dimension(:), pointer :: &
             dq_old, xq_old, dq, xq, energy_old, eta_old, &
-            lnd_old, lnPgas_old, mlt_vc_old, lnT_old, w_old, &
+            lnd_old, lnPeos_old, mlt_vc_old, lnT_old, w_old, &
             specific_PE_old, specific_KE_old, &
-            old_m, old_r, old_rho, dPdr_dRhodr_info_old, &
+            old_m, old_r, old_rho, cgrav_old, dPdr_dRhodr_info_old, &
             j_rot_old, omega_old, D_omega_old, D_mix_old
          type(auto_diff_real_star_order1), dimension(:), pointer :: i_rot_old
          real(dp), dimension(:,:), pointer :: xh_old, xa_old
@@ -77,6 +78,7 @@
             dqbar, dqbar_old, new_r, Vol_new, xq_old_plus1, &
             xout_old, xout_new, xq_new, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, tmp7, &
             energy_new, density_new
+         logical :: split_state_set(nz)
          real(dp), dimension(:,:), allocatable :: xa_c0, xa_c1, xa_c2
 
          include 'formats'
@@ -190,7 +192,7 @@
          if (dbg) write(*,*) 'call do_lnR_and_lnd'
          call do_lnR_and_lnd( &
             s, nz, nz_old, nzlo, nzhi, cell_type, comes_from, &
-            xh, xh_old, xmstar, lnd_old, lnPgas_old, &
+            xh, xh_old, xmstar, lnd_old, &
             dqbar, dqbar_old, old_r, old_m, old_rho, &
             dq, dq_old, xq, xq_old_plus1, density_new, work, &
             tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, tmp7, ierr)
@@ -242,9 +244,6 @@
                s, nz, nz_old, nzlo, nzhi, s% j_rot, j_rot_old, j_rot_center, &
                xq, xq_old_plus1, xq_new, .false., work, tmp1, tmp2, ierr)
             if (failed('j_rot')) return
-            call adjust_omega(s, nz, nz_old, nzlo, nzhi, j_rot_old, &
-               dq_old, dq, dqbar_old, dqbar, ierr)
-            if (failed('adjust_omega')) return
             if (s% D_omega_flag) then
                call do_interp_pt_val( &
                   s, nz, nz_old, nzlo, nzhi, s% D_omega, D_omega_old, &
@@ -334,18 +333,44 @@
                  s% abar(k), s% zbar(k), s% z2bar(k), s% z53bar(k), &
                  s% ye(k), s% mass_correction(k), sumx)
 
-            ! ensure that r is up to date
+            ! Update radii and velocities before evaluating PE and KE on the new mesh.
             s% r(k) = exp(s% xh(s% i_lnr,k))
+            if (s% u_flag) s% u(k) = xh(s% i_u,k)
+            if (s% v_flag) s% v(k) = xh(s% i_v,k)
 
          end do
 
+         if (s% use_other_cgrav) then
+            ! Use the old gravity field during remeshing. The hook runs again after the EOS update.
+            call do_interp_pt_val( &
+               s, nz, nz_old, nzlo, nzhi, s% cgrav, cgrav_old, cgrav_old(nz_old), &
+               xq, xq_old_plus1, xq_new, .false., work, tmp1, tmp2, ierr)
+            if (failed('cgrav')) return
+            do k = nzlo, nzhi
+               if (old_face(k) > 0) s% cgrav(k) = cgrav_old(old_face(k))
+            end do
+         end if
          ! needed because do1_lnT evaluates PE
          call set_m_grav_and_grav(s)
+
+         split_state_set = .false.
+         if (s% mesh_adjust_get_T_from_E .and. .not. (s% RSP_flag .or. s% RSP2_flag)) then
+            call set_split_states
+            ! TO DO: add optional flag so set_m_grav_and_grav can skip recomputing m_grav when only the face radii change.
+            if (any(split_state_set)) call set_m_grav_and_grav(s)
+         end if
+
+         if (s% rotation_flag) then
+            call adjust_omega(s, nz, nz_old, nzlo, nzhi, j_rot_old, &
+               dq_old, dq, dqbar_old, dqbar, ierr)
+            if (failed('adjust_omega')) return
+         end if
 
          do k = 1, nz
 
             op_err = 0
 
+            if (split_state_set(k)) cycle
             ! calculate new temperatures to conserve energy
             call do1_lnT( &
                s, nz_old, k, species, cell_type, comes_from, &
@@ -396,6 +421,49 @@
          call dealloc
 
          contains
+
+         subroutine set_split_states
+            integer :: first, last, parent
+
+            last = nzlo - 1
+            do while (last < min(nzhi,nz-1))
+               first = last + 1
+               last = first
+               if (cell_type(first) /= split_type) cycle
+               parent = comes_from(first)
+               do while (last < nz-1)
+                  if (comes_from(last+1) /= parent) exit
+                  last = last + 1
+               end do
+               if (last == first .or. parent == 1 .or. parent == nz_old) cycle
+               ! Use the overlap remap unless the daughters span the parent's original outer and inner faces.
+               if (old_face(first) /= parent .or. old_face(last+1) /= parent+1) cycle
+               call set_split_pressure_and_energy(s, first, last, xa(:,first:last), xmstar*dq(first:last), &
+                  xmstar*dq_old(parent), energy_old(parent), specific_PE_old(parent), specific_KE_old(parent), &
+                  lnPeos_old(parent), limited_slope(lnPeos_old,parent), lnT_old(parent), limited_slope(lnT_old,parent), &
+                  xh_old(s% i_lnR,parent:parent+1), xh(:,first:last+1), density_new(first:last), &
+                  energy_new(first:last), split_state_set(first:last))
+            end do
+         end subroutine set_split_states
+
+
+         real(dp) function limited_slope(y, parent)
+            real(dp), intent(in) :: y(:)
+            integer, intent(in) :: parent
+            real(dp) :: h_left, h_right, dy_left, dy_right, centered
+
+            ! Change across one parent mass, increasing inward.
+            dy_left = y(parent) - y(parent-1)
+            dy_right = y(parent+1) - y(parent)
+            limited_slope = 0d0
+            if (sign(1d0,dy_left) /= sign(1d0,dy_right)) return
+            h_left = 0.5d0*(1d0 + dq_old(parent-1)/dq_old(parent))
+            h_right = 0.5d0*(1d0 + dq_old(parent+1)/dq_old(parent))
+            centered = (h_right*(dy_left/h_left) + h_left*(dy_right/h_right))/(h_left+h_right)
+            ! Keep both parent edge values within the adjacent cell values.
+            limited_slope = sign(min(abs(centered),2d0*abs(dy_left),2d0*abs(dy_right)),dy_left)
+         end function limited_slope
+
 
          subroutine show_errors
             integer :: k0, k0_from, k, k_from, k_outer
@@ -972,9 +1040,215 @@
       end subroutine do_interp_cell_val
 
 
+      subroutine set_split_pressure_and_energy(s, first, last, xa, dm, old_dm, energy, old_PE, old_KE, &
+            old_lnP, slope_P, old_lnT, slope_T, old_lnR, xh, density_new, energy_new, state_set)
+         use math_lib, only: pow3
+         use star_utils, only: cell_specific_KE
+         type(star_info), pointer :: s
+         integer, intent(in) :: first, last
+         real(dp), intent(in) :: xa(:,:), dm(:), old_dm, energy, old_PE, old_KE
+         real(dp), intent(in) :: old_lnP, slope_P, old_lnT, slope_T, old_lnR(2)
+         real(dp), intent(inout) :: xh(:,:), density_new(:), energy_new(:)
+         logical, intent(inout) :: state_set(:)
+         integer :: j, n, iter
+         real(dp), dimension(size(dm)) :: target, pressure_error, chi_rho, chi_T, step_r, lnd, lnT, &
+            e, rho, shell_volume, ke, lnd0, lnT0
+         real(dp), dimension(size(dm)+1) :: lnR, r, energy_dlnR
+         real(dp) :: cumulative_dm, dm_sum, offset
+         real(dp) :: dV_dP, dV_dT, dE_dP, dE_dT, rhs_volume, rhs_energy, det, step_p, step_t
+         real(dp) :: volume_error, energy_error, volume, inner_volume, pos, dE_dV_face
+         real(dp) :: error, old_error, fraction, offset0
+         real(dp) :: limit, d_outer, d_inner, v_p, v_t, v_res
+         character(len=strlen) :: saved_retry_message
+         real(dp) :: ln_min, ln_max
+         real(dp), parameter :: tol = 3d-13
+
+         ! Two common offsets preserve limited slopes of lnP and lnT while
+         ! satisfying the donor's volume and the remesher's energy balance.
+         n = size(dm)
+         ln_min = log(tiny(1d0))
+         ln_max = log(huge(1d0))
+         lnR(1) = old_lnR(1)
+         lnR(n+1) = old_lnR(2)
+         r(1) = exp(lnR(1))
+         r(n+1) = exp(lnR(n+1))
+         volume = four_thirds_pi*(r(1)-r(n+1))*(r(1)*r(1) + r(n+1)*(r(1)+r(n+1)))
+         if (volume <= 0d0 .or. energy <= 0d0 .or. old_dm <= 0d0 .or. any(dm <= 0d0)) return
+         inner_volume = four_thirds_pi*pow3(r(n+1))
+         saved_retry_message = s% retry_message
+         dm_sum = sum(dm)
+         cumulative_dm = 0d0
+         limit = energy*s% max_rel_delta_IE_for_mesh_total_energy_balance
+         do j = 1, n
+            pos = (cumulative_dm + 0.5d0*dm(j))/dm_sum - 0.5d0
+            target(j) = old_lnP + slope_P*pos
+            lnT(j) = old_lnT + slope_T*pos
+            cumulative_dm = cumulative_dm + dm(j)
+            if (limit > 0d0) ke(j) = cell_specific_KE(s,first+j-1,d_outer,d_inner)
+         end do
+         lnd = log(dm_sum/volume)
+         offset = 0d0
+         call evaluate_trial(error)
+         if (error == huge(1d0)) return
+         do iter = 1, 12
+            if (error < tol) then
+               xh(s% i_lnR,1:n+1) = lnR
+               s% r(first:last+1) = r
+               xh(s% i_lnd,1:n) = lnd
+               xh(s% i_lnT,1:n) = lnT
+               density_new = rho
+               energy_new = e
+               state_set = .true.
+               return
+            end if
+            if (iter == 12) return
+            ! A change in any inner daughter volume moves every overlying internal face.
+            v_p = 0d0
+            v_t = 0d0
+            v_res = 0d0
+            do j = n, 2, -1
+               v_p = v_p + shell_volume(j)/chi_rho(j)
+               v_t = v_t + shell_volume(j)*chi_T(j)/chi_rho(j)
+               v_res = v_res + shell_volume(j)*pressure_error(j)/chi_rho(j)
+               dE_dV_face = energy_dlnR(j)/(3d0*four_thirds_pi*pow3(r(j)))
+               dE_dP = dE_dP - dE_dV_face*v_p
+               dE_dT = dE_dT + dE_dV_face*v_t
+               rhs_energy = rhs_energy - dE_dV_face*v_res
+            end do
+            det = dV_dP*dE_dT - dE_dP*dV_dT
+            if (abs(det) <= epsilon(1d0)*(abs(dV_dP*dE_dT) + abs(dE_dP*dV_dT))) return
+            rhs_volume = rhs_volume - volume_error
+            rhs_energy = rhs_energy - energy_error
+            step_p = (rhs_volume*dE_dT - rhs_energy*dV_dT)/det
+            step_t = (dV_dP*rhs_energy - dE_dP*rhs_volume)/det
+            step_r = (step_p - pressure_error - chi_T*step_t)/chi_rho
+            if (is_bad(step_p) .or. is_bad(step_t) .or. any(is_bad(step_r))) return
+            lnd0 = lnd
+            lnT0 = lnT
+            offset0 = offset
+            old_error = error
+            fraction = 1d0
+            ! Try the full Newton correction first. Backtrack until the residual decreases.
+            do
+               lnd = lnd0 + fraction*step_r
+               lnT = lnT0 + fraction*step_t
+               if (all(lnd == lnd0) .and. all(lnT == lnT0)) return
+               offset = offset0 + fraction*step_p
+               call evaluate_trial(error)
+               if (error < old_error) exit
+               fraction = 0.5d0*fraction
+            end do
+         end do
+
+         contains
+
+         subroutine evaluate_trial(trial_error)
+            use eos_support, only: get_eos
+            use eos_def, only: i_lnPgas, i_lnE, num_eos_basic_results, num_eos_d_dxa_results
+            use const_def, only: crad
+            use math_lib, only: pow4, log1p
+            use star_utils, only: cell_specific_PE
+            real(dp), intent(out) :: trial_error
+            integer :: j, k, ierr
+            real(dp) :: res(num_eos_basic_results), dr(num_eos_basic_results), dt(num_eos_basic_results)
+            real(dp) :: dx(num_eos_d_dxa_results,s% species)
+            real(dp) :: cumulative_volume, t, prad, pgas, p, volume_fraction, energy_fraction, energy_weight
+            real(dp) :: pe, delta, change, d_outer, d_inner, max_pressure_error
+
+            trial_error = huge(1d0)
+            ! Evaluate PE on exactly the rounded face radii which will be stored.
+            if (any(lnd < ln_min) .or. any(lnd >= ln_max)) return
+            if (any(lnT < ln_min) .or. any(lnT >= ln_max/4d0)) return
+            rho = exp(lnd)
+            do j = 1, n
+               if (rho(j) < 1d0) then
+                  if (dm(j) >= huge(1d0)*rho(j)) return
+               end if
+            end do
+            shell_volume = dm/rho
+            cumulative_volume = 0d0
+            do j = n, 2, -1
+               if (shell_volume(j) >= volume-cumulative_volume) return
+               cumulative_volume = cumulative_volume + shell_volume(j)
+               if (cumulative_volume < inner_volume) then
+                  lnR(j) = old_lnR(2) + log1p(cumulative_volume/inner_volume)/3d0
+               else
+                  lnR(j) = log((inner_volume + cumulative_volume)/four_thirds_pi)/3d0
+               end if
+               r(j) = exp(lnR(j))
+            end do
+            if (.not. all(r(1:n) > r(2:n+1))) return
+            dV_dP = 0d0
+            dV_dT = 0d0
+            dE_dP = 0d0
+            dE_dT = 0d0
+            rhs_volume = 0d0
+            rhs_energy = 0d0
+            volume_error = -1d0
+            energy_error = -1d0
+            energy_dlnR = 0d0
+            do j = 1, n
+               k = first+j-1
+               t = exp(lnT(j))
+               call get_eos(s,k,xa(:,j),rho(j),lnd(j)/ln10,t,lnT(j)/ln10,res,dr,dt,dx,ierr)
+               if (ierr /= 0) then
+                  s% retry_message = saved_retry_message
+                  return
+               end if
+               if (is_bad(res(i_lnPgas)) .or. is_bad(res(i_lnE))) return
+               if (res(i_lnPgas) >= ln_max .or. res(i_lnE) >= ln_max .or. res(i_lnE) < ln_min) return
+               pgas = exp(res(i_lnPgas))
+               prad = crad*pow4(t)/3d0
+               if (pgas >= huge(1d0)-prad) return
+               p = pgas + prad
+               if (p <= 0d0) return
+               pressure_error(j) = (log(p)-target(j))-offset
+               chi_rho(j) = (pgas/p)*dr(i_lnPgas)
+               chi_T(j) = (pgas*dt(i_lnPgas) + 4d0*prad)/p
+               if (chi_rho(j) <= 0d0 .or. is_bad(chi_rho(j))) return
+               e(j) = exp(res(i_lnE))
+               volume_fraction = shell_volume(j)/volume
+               energy_weight = (dm(j)/old_dm)/energy
+               energy_fraction = energy_weight*e(j)
+               volume_error = volume_error + volume_fraction
+               energy_error = energy_error + energy_fraction
+               if (limit > 0d0) then
+                  pe = cell_specific_PE(s,k,d_outer,d_inner,r(j:j+1))
+                  delta = (old_PE + old_KE) - (pe + ke(j))
+                  change = mesh_delta_energy(energy,delta,limit)
+                  energy_error = energy_error - energy_weight*change
+                  if (abs(delta) < limit .and. energy+delta > 0d0) then
+                     energy_dlnR(j) = energy_dlnR(j) + energy_weight*d_outer
+                     energy_dlnR(j+1) = energy_dlnR(j+1) + energy_weight*d_inner
+                  end if
+               end if
+               ! Eliminate each density correction using its pressure equation.
+               dV_dP = dV_dP - volume_fraction/chi_rho(j)
+               dV_dT = dV_dT + volume_fraction*chi_T(j)/chi_rho(j)
+               dE_dP = dE_dP + energy_fraction*dr(i_lnE)/chi_rho(j)
+               dE_dT = dE_dT + energy_fraction*(dt(i_lnE) - dr(i_lnE)*chi_T(j)/chi_rho(j))
+               rhs_volume = rhs_volume - volume_fraction*pressure_error(j)/chi_rho(j)
+               rhs_energy = rhs_energy + energy_fraction*dr(i_lnE)*pressure_error(j)/chi_rho(j)
+            end do
+            ! The smallest maximum residual over the free common offset is half the range.
+            if (is_bad(volume_error) .or. is_bad(energy_error) .or. any(is_bad(pressure_error))) return
+            max_pressure_error = 0.5d0*(maxval(pressure_error)-minval(pressure_error))
+            trial_error = max(abs(volume_error),abs(energy_error),max_pressure_error)
+         end subroutine evaluate_trial
+      end subroutine set_split_pressure_and_energy
+
+
+      real(dp) function mesh_delta_energy(energy,delta,limit) result(change)
+         real(dp), intent(in) :: energy, delta, limit
+         change = delta
+         if (abs(change) > limit) change = sign(limit,change)
+         if (energy + change <= 0d0) change = 0d0
+      end function mesh_delta_energy
+
+
       subroutine do_lnR_and_lnd( &
             s, nz, nz_old, nzlo, nzhi, cell_type, comes_from, &
-            xh, xh_old, xmstar, lnd_old, lnPgas_old, &
+            xh, xh_old, xmstar, lnd_old, &
             dqbar, dqbar_old, old_r, old_m, old_rho, &
             dq, dq_old, xq, xq_old_plus1, density_new, work, &
             Vol_old_plus1, Vol_new, new_r, Vol_init, &
@@ -989,7 +1263,7 @@
          real(dp), intent(in) :: xmstar
          real(dp), dimension(:), pointer :: work
          real(dp), dimension(:) :: &
-            lnd_old, lnPgas_old, dqbar, dqbar_old, old_r, old_m, old_rho, &
+            lnd_old, dqbar, dqbar_old, old_r, old_m, old_rho, &
             xq, dq, dq_old, xq_old_plus1, density_new, &
             Vol_old_plus1, Vol_new, new_r, Vol_init, &
             interp_Vol_new, interp_xq, density_init
@@ -1474,25 +1748,11 @@
 
             if (ierr /= 0) return
             new_PE = cell_specific_PE(s,k,d_dlnR00,d_dlnRp1)
-            if (s% u_flag) then
-               s% u(k) = s% xh(s% i_u,k)
-            else if (s% v_flag) then
-               s% v(k) = s% xh(s% i_v,k)
-               if (k < s% nz) s% v(k+1) = s% xh(s% i_v,k+1)
-            end if
             new_KE = cell_specific_KE(s,k,d_dv00,d_dvp1)
 
             max_delta_energy = avg_energy*s% max_rel_delta_IE_for_mesh_total_energy_balance
             delta_energy = avg_PE + avg_KE - (new_PE + new_KE)
-            if (abs(delta_energy) > max_delta_energy) then
-               delta_energy = sign(max_delta_energy,delta_energy)
-            end if
-            energy_new(k) = avg_energy + delta_energy
-
-            if (energy_new(k) <= 0d0) then
-               write(*,2) 'energy_new(k) <= 0d0', k, energy_new(k), avg_energy
-               energy_new(k) = avg_energy
-            end if
+            energy_new(k) = avg_energy + mesh_delta_energy(avg_energy,delta_energy,max_delta_energy)
 
          end if
 
