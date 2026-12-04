@@ -84,6 +84,7 @@
       public :: set_energy_eqn_scal
       public :: get_scale_height_face_val
       public :: weighted_smoothing
+      public :: get_local_mixing_types
       public :: get_kap_face
       public :: get_rho_face
       public :: get_rho_start_face
@@ -2785,6 +2786,32 @@
          gamma_factor = 1d0 - min(Lrad_div_Ledd, 0.9999d0)
          omega_crit = sqrt(gamma_factor*s% cgrav(k)*s% m_grav(k)/pow3(rmid))
       end function omega_crit
+
+
+      subroutine get_local_mixing_types(s, mixing_type)
+         use const_def, only: no_mixing, overshoot_mixing, convective_mixing
+         type (star_info), pointer :: s
+         integer, intent(out) :: mixing_type(:)
+         integer :: k
+         real(dp) :: L_val
+
+         if (s% RSP_flag) then
+            mixing_type = no_mixing
+         else if (s% RSP2_flag) then
+            do k = 1, s% nz
+               L_val = max(1d-99,abs(s% L(k)))
+               if (abs(s% Lt(k)) > L_val*s% RSP2_min_Lt_div_L_for_overshooting_mixing_type) then
+                  mixing_type(k) = overshoot_mixing
+               else if (abs(s% Lc(k)) > L_val*s% RSP2_min_Lc_div_L_for_convective_mixing_type) then
+                  mixing_type(k) = convective_mixing
+               else
+                  mixing_type(k) = no_mixing
+               end if
+            end do
+         else
+            mixing_type = s% mlt_mixing_type(1:s% nz)
+         end if
+      end subroutine get_local_mixing_types
 
 
       subroutine weighted_smoothing(dd, n, ns, preserve_sign, ddold)

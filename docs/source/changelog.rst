@@ -165,6 +165,8 @@ in the EOS at ``Z = 0.04`` with the default blend limits. See
 Other Changes
 -------------
 
+The default for ``skip_rotation_in_convection_zones`` has changed from ``.false.`` to ``.true.``.
+
 `mesa/binary` now no longer copies the binary history columns into the star history by default. Set `append_to_star_history = .true.` to reenable this feature. All binary history data is still saved to `history_name` defined in section `&binary_controls`.
 
 Improvements and bug fixes in MESA's Newton solver allow it to converge with
