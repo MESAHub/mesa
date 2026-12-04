@@ -3680,12 +3680,23 @@
       ! skip_rotation_in_convection_zones
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-      ! if true, then set rotational diffusion coefficients to 0 in convective regions.
-      ! This applies both for material mixing and diffusion of angular momentum.
+      ! If true, exclude locally convective faces (nominally :math:`N^2 < 0`) and faces
+      ! inside the adopted convective boundaries, including extensions from predictive mixing,
+      ! before computing DSI, SH, SSI, ES, GSF and ST. This sets the extent of each unstable
+      ! region before its mixing length is calculated. For DSI the Richardson number
+      ! is set to 1, above the critical value of 1/4. SSI skips the face before its
+      ! thermal and composition Richardson tests.
+      ! Smooth the individual and combined rotational coefficients only within
+      ! each nonconvective region. The ST time smoothing also skips convective faces.
+      ! This applies to both chemical mixing and angular momentum transport.
+      ! If false, use each prescription's own stability criteria and allow spatial
+      ! smoothing across convection boundaries.
+      ! By default, convection still transports angular momentum through its own mixing coefficient.
+      ! The separate microscopic viscosity contribution is set by ``am_nu_visc_factor``.
 
       ! ::
 
-    skip_rotation_in_convection_zones = .false.
+    skip_rotation_in_convection_zones = .true.
 
 
       ! am_D_mix_factor
@@ -3712,8 +3723,7 @@
       !       = 0  when logT >= D_mix_rotation_min_logT_full_off = full_off
       !       = (full_off-log(T))/(full_off-full_on) else
 
-      ! note that for regions with brunt N^2 < 0, we set Richardson number to 1
-      ! which is > Ri_critical and therefore turns off DSI and SSI
+      ! See ``skip_rotation_in_convection_zones`` for the convective boundary used by these coefficients.
 
       ! according to Heger et al 2000 : 1/30d0
       ! by default : 0
@@ -3745,8 +3755,7 @@
       !         am_nu_ST_factor  * nu_ST)
       !     am_nu = am_nu_non_rot + am_nu_rot
 
-      ! Note that for regions with brunt N^2 < 0, we set Richardson number to 1
-      ! which is > Ri_critical and therefore turns off DSI and SSI.
+      ! See ``skip_rotation_in_convection_zones`` for the convective boundary used by these coefficients.
 
       ! see also ``star_job`` controls for ``am_nu_rot_flag``
 
@@ -3894,9 +3903,6 @@
 
       ! Each rotationally induced diffusion coefficient has a factor that lets you control it.
       ! Value of 1 gives normal strength; value of 0 turns it off.
-
-      ! Note that for regions with brunt N^2 < 0, we set Richardson number to 1,
-      ! which is > Ri_critical and therefore turns off DSI and SSI.
 
       ! ::
 
