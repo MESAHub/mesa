@@ -70,6 +70,7 @@
             N2, N2_mu
          real(dp), allocatable :: smooth_work(:,:), saved(:,:)
          logical, allocatable :: unstable(:,:)  ! (num_instabilities, nz)
+         logical :: do_DSI, do_SH, do_SSI, do_ES, do_GSF, do_ST
 
          integer :: nz, k, k0, which, op_err
          real(dp) :: alfa, growth_limit, age_fraction, &
@@ -95,6 +96,12 @@
 
          if (all(s% omega(1:nz) == 0d0)) return
 
+         do_DSI = s% D_DSI_factor > 0 .or. s% am_nu_DSI_factor > 0
+         do_SH = s% D_SH_factor > 0 .or. s% am_nu_SH_factor > 0
+         do_SSI = s% D_SSI_factor > 0 .or. s% am_nu_SSI_factor > 0
+         do_ES = s% D_ES_factor > 0 .or. s% am_nu_ES_factor > 0
+         do_GSF = s% D_GSF_factor > 0 .or. s% am_nu_GSF_factor > 0
+         do_ST = s% D_ST_factor > 0 .or. s% am_nu_ST_factor > 0
          call setup(ierr)
          if (failed('setup for set_rotation_mixing_info', ierr)) return
 
@@ -111,7 +118,7 @@
 
                case (i_DSI)
 
-                  if (s% D_DSI_factor > 0 .or. s% am_nu_DSI_factor > 0) then
+                  if (do_DSI) then
                      call set_D_DSI(op_err)
                      if (failed('set_D_DSI', op_err)) then
                         ierr = -1; cycle
@@ -124,7 +131,7 @@
 
                case (i_SH)
 
-                  if (s% D_SH_factor > 0 .or. s% am_nu_SH_factor > 0) then
+                  if (do_SH) then
                      call set_D_SH(op_err)
                      if (failed('set_D_SH', op_err)) then
                         ierr = -1; cycle
@@ -137,7 +144,7 @@
 
                case (i_SSI)
 
-                  if (s% D_SSI_factor > 0 .or. s% am_nu_SSI_factor > 0) then
+                  if (do_SSI) then
                      call set_D_SSI(op_err)
                      if (failed('set_D_SSI', op_err)) then
                         ierr = -1; cycle
@@ -150,7 +157,7 @@
 
                case (i_ES)
 
-                  if (s% D_ES_factor > 0 .or. s% am_nu_ES_factor > 0) then
+                  if (do_ES) then
                      call set_D_ES(op_err)
                      if (failed('set_D_ES', op_err)) then
                         ierr = -1; cycle
@@ -163,7 +170,7 @@
 
                case (i_GSF)
 
-                  if (s% D_GSF_factor > 0 .or. s% am_nu_GSF_factor > 0) then
+                  if (do_GSF) then
                      call set_D_GSF(op_err)
                      if (failed('set_D_GSF', op_err)) then
                         ierr = -1; cycle
@@ -176,7 +183,7 @@
 
                case (i_ST)
 
-                  if (s% D_ST_factor > 0 .or. s% am_nu_ST_factor > 0) then
+                  if (do_ST) then
 
                      call set_ST(s, &
                         rho, T, r, L, omega, Cp, abar, zbar, delta, grav, &
@@ -637,7 +644,7 @@
             end do
 
             ! velocities for ES and GSF
-            if (s% D_ES_factor > 0 .or. s% D_GSF_factor > 0) then
+            if (do_ES .or. do_GSF) then
                do i = 1, nz  ! Heger 2000, eqns 35 and 36
                   ! the bracket_term blows up at center since r^2/L and r^2/m can both -> Inf
                   ! so bullet proof by including lower bounds
@@ -691,17 +698,17 @@
 
                end do
 
-               ! conductive opacities for ST
-               if (s% D_ST_factor > 0d0 .or. s% am_nu_factor > 0d0) then
-                  do i = 1, nz
-                     call kap_get_elect_cond_opacity( &
-                        s% kap_handle, zbar(i), log10(rho(i)), log10(T(i)),  &
-                        kap, dlnkap_dlnRho, dlnkap_dlnT, ierr)
-                     if (ierr /= 0) return
-                     kap_cond(i) = kap
-                  end do
-               end if
+            end if
 
+            ! conductive opacities for ST
+            if (do_ST) then
+               do i = 1, nz
+                  call kap_get_elect_cond_opacity( &
+                     s% kap_handle, zbar(i), log10(rho(i)), log10(T(i)),  &
+                     kap, dlnkap_dlnRho, dlnkap_dlnT, ierr)
+                  if (ierr /= 0) return
+                  kap_cond(i) = kap
+               end do
             end if
 
          end subroutine setup
