@@ -328,24 +328,9 @@
 
          subroutine set_no_mixing(str)
             character (len=*) :: str
-            real(dp) :: fraction
             include 'formats'
 
-            if (.not. s% have_superad_reduction_factor .or. &
-                  (.not. s% doing_finish_load_model .and. &
-                   (.not. s% use_superad_reduction .or. .not. s% superad_reduction_use_turnover_limit))) &
-               s% superad_reduction_factor(k) = 1d0
-            ! No mixing contributes a neutral target to the turnover mean.
-            if (s% use_superad_reduction .and. s% superad_reduction_use_turnover_limit .and. &
-                  .not. s% RSP_flag .and. &
-                  .not. s% doing_finish_load_model) then
-               if (s% okay_to_set_superad_reduction_factor .and. s% num_superad_reduction_history > 0) then
-                  s% superad_reduction_target(k) = 1d0
-                  fraction = min(s% superad_reduction_du(k),1d0)
-                  s% superad_reduction_factor(k) = 1d0/(s% superad_reduction_eta_past(k) + fraction)
-               end if
-            end if
-
+            call set_no_mixing_superad_reduction(s,k)
             s% mlt_mixing_type(k) = no_mixing
 
             s% grada_face_ad(k) = grada_face_ad
@@ -441,9 +426,30 @@
       end subroutine adjust_gradT_excess
 
 
+      subroutine set_no_mixing_superad_reduction(s,k)
+         type (star_info), pointer :: s
+         integer, intent(in) :: k
+         real(dp) :: fraction
+
+         if (.not. s% have_superad_reduction_factor) s% superad_reduction_factor(k) = 1d0
+         if (s% doing_finish_load_model) return
+         if (.not. s% use_superad_reduction .or. .not. s% superad_reduction_use_turnover_limit) then
+            s% superad_reduction_factor(k) = 1d0
+            return
+         end if
+         if (s% RSP_flag .or. .not. s% okay_to_set_superad_reduction_factor .or. &
+               s% num_superad_reduction_history == 0) return
+         ! A radiative face contributes a neutral target for the current interval.
+         s% superad_reduction_target(k) = 1d0
+         fraction = min(s% superad_reduction_du(k),1d0)
+         s% superad_reduction_factor(k) = 1d0/(s% superad_reduction_eta_past(k) + fraction)
+      end subroutine set_no_mixing_superad_reduction
+
+
       subroutine switch_to_radiative(s,k)
          type (star_info), pointer :: s
          integer, intent(in) :: k
+         call set_no_mixing_superad_reduction(s,k)
          s% mlt_mixing_type(k) = no_mixing
          s% mlt_mixing_length(k) = 0
          s% mlt_D(k) = 0

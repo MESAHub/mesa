@@ -389,7 +389,8 @@ contains
          ! gradr if the resulting gradT would lead to the radiative luminosity approaching the Eddington
          ! limit, or when a density inversion is expected to happen.
          ! This is meant as an implicit alternative to okay_to_reduce_gradT_excess
-         if (s% use_superad_reduction) then
+         ! TDC turbulence can persist at negative Y_face.
+         if (s% use_superad_reduction .and. conv_vel > 0d0) then
             call set_superad_reduction
             if (Gamma_factor > 1d0) then
                call set_TDC(&
@@ -468,12 +469,7 @@ contains
       ! If there's too-little mixing to bother, or we hit a bad value, fall back on no mixing.
       if (D%val < s% remove_small_D_limit .or. is_bad(D%val)) then
          if (report) write(*,2) 'D < s% remove_small_D_limit', k, D%val, s% remove_small_D_limit
-         mixing_type = no_mixing
-         gradT = gradr
-         Y_face = gradT - gradL
-         conv_vel = 0d0
-         D = 0d0
-         Gamma = 0d0
+         call set_no_mixing()
       end if
 
       ! Prevent convection near center of model for MLT or TDC pulsations
@@ -481,78 +477,91 @@ contains
       if (k > s% nz - s% TDC_num_innermost_cells_forced_nonturbulent .or. &
             k < s% TDC_num_outermost_cells_forced_nonturbulent) then
          if (report) write(*,2) 'make TDC center cells non-turbulent', k
+         call set_no_mixing()
+      end if
+
+
+      contains
+
+      subroutine set_no_mixing()
          mixing_type = no_mixing
          gradT = gradr
          Y_face = gradT - gradL
          conv_vel = 0d0
          D = 0d0
          Gamma = 0d0
-      end if
-
-
-      contains
+         ! Discard this trial's reduction along with its convective flux.
+         if (use_turnover_limit) then
+            s% superad_reduction_target(k) = 1d0
+            s% superad_reduction_factor(k) = 1d0/(eta_past + f_turnover)
+         else if (s% use_superad_reduction .and. k > 0 .and. .not. hold_superad_reduction_factor) then
+            s% superad_reduction_factor(k) = 1d0
+         end if
+      end subroutine set_no_mixing
 
       subroutine set_superad_reduction()
-         Gamma_factor = 1d0
-         if (k > 0 .and. .not. hold_superad_reduction_factor) then
-            if (s% lnT_start(k)/ln10 >= s% superad_reduction_max_logT) return
-         end if
+         ! Use the saved factor when rebuilding the starting state.
+         if (hold_superad_reduction_factor) then
+            Gamma_factor = max(s% superad_reduction_factor(k), 1d0)
+         else
+            Gamma_factor = 1d0
+            if (k > 0) then
+               if (s% lnT_start(k)/ln10 >= s% superad_reduction_max_logT) return
+            end if
 
-         Gamma_limit = s% superad_reduction_Gamma_limit
-         scale_value1 = s% superad_reduction_Gamma_limit_scale
-         scale_value2 = s% superad_reduction_Gamma_inv_scale
-         diff_grads_limit = s% superad_reduction_diff_grads_limit
-         reduction_limit = s% superad_reduction_limit
-         Lrad_div_Ledd = 4d0*crad/3d0*pow4(T)/P*gradT
-         Gamma_inv_threshold = 4d0*(1d0-beta)/(4d0-3*beta)
+            Gamma_limit = s% superad_reduction_Gamma_limit
+            scale_value1 = s% superad_reduction_Gamma_limit_scale
+            scale_value2 = s% superad_reduction_Gamma_inv_scale
+            diff_grads_limit = s% superad_reduction_diff_grads_limit
+            reduction_limit = s% superad_reduction_limit
+            Lrad_div_Ledd = 4d0*crad/3d0*pow4(T)/P*gradT
+            Gamma_inv_threshold = 4d0*(1d0-beta)/(4d0-3*beta)
 
-         if (gradT > gradL) then
-            if (Lrad_div_Ledd > Gamma_limit .or. Lrad_div_Ledd > Gamma_inv_threshold) then
-               alfa0 = (gradT-gradL)/diff_grads_limit
-               if (alfa0 < 1d0) then
-                  diff_grads_factor = -alfa0*alfa0*alfa0*(-10d0 + alfa0*(15d0 - 6d0*alfa0))
-               else
-                  diff_grads_factor = 1d0
-               end if
-
-               Gamma_term = 0d0
-               if (Lrad_div_Ledd > Gamma_limit) then
-                  alfa0 = Lrad_div_Ledd/Gamma_limit-1d0
+            if (gradT > gradL) then
+               if (Lrad_div_Ledd > Gamma_limit .or. Lrad_div_Ledd > Gamma_inv_threshold) then
+                  alfa0 = (gradT-gradL)/diff_grads_limit
                   if (alfa0 < 1d0) then
-                     Gamma_term = Gamma_term + scale_value1*(0.5d0*alfa0*alfa0)
+                     diff_grads_factor = -alfa0*alfa0*alfa0*(-10d0 + alfa0*(15d0 - 6d0*alfa0))
                   else
-                     Gamma_term = Gamma_term + scale_value1*(alfa0-0.5d0)
+                     diff_grads_factor = 1d0
                   end if
-               end if
-               if (Lrad_div_Ledd% val > Gamma_inv_threshold) then
-                  alfa0 = Lrad_div_Ledd/Gamma_inv_threshold-1d0
-                  if (alfa0 < 1d0) then
-                     Gamma_term = Gamma_term + scale_value2*(0.5d0*alfa0*alfa0)
-                  else
-                     Gamma_term = Gamma_term + scale_value2*(alfa0-0.5d0)
-                  end if
-               end if
 
-               if (Gamma_term > 0d0) then
-                  Gamma_factor = Gamma_term/pow(beta,0.5d0)*diff_grads_factor
-                  Gamma_factor = Gamma_factor + 1d0
-                  if (reduction_limit > 1d0) then
-                     lambda_limit = 2d0/(reduction_limit-1d0)
-                     exp_limit = exp(-lambda_limit*(Gamma_factor-1d0))
-                     Gamma_factor = 2d0*(reduction_limit-1d0)*(1d0/(1d0+exp_limit)-0.5d0)+1d0
+                  Gamma_term = 0d0
+                  if (Lrad_div_Ledd > Gamma_limit) then
+                     alfa0 = Lrad_div_Ledd/Gamma_limit-1d0
+                     if (alfa0 < 1d0) then
+                        Gamma_term = Gamma_term + scale_value1*(0.5d0*alfa0*alfa0)
+                     else
+                        Gamma_term = Gamma_term + scale_value1*(alfa0-0.5d0)
+                     end if
+                  end if
+                  if (Lrad_div_Ledd% val > Gamma_inv_threshold) then
+                     alfa0 = Lrad_div_Ledd/Gamma_inv_threshold-1d0
+                     if (alfa0 < 1d0) then
+                        Gamma_term = Gamma_term + scale_value2*(0.5d0*alfa0*alfa0)
+                     else
+                        Gamma_term = Gamma_term + scale_value2*(alfa0-0.5d0)
+                     end if
+                  end if
+
+                  if (Gamma_term > 0d0) then
+                     Gamma_factor = Gamma_term/pow(beta,0.5d0)*diff_grads_factor
+                     Gamma_factor = Gamma_factor + 1d0
+                     if (reduction_limit > 1d0) then
+                        lambda_limit = 2d0/(reduction_limit-1d0)
+                        exp_limit = exp(-lambda_limit*(Gamma_factor-1d0))
+                        Gamma_factor = 2d0*(reduction_limit-1d0)*(1d0/(1d0+exp_limit)-0.5d0)+1d0
+                     end if
                   end if
                end if
             end if
-         end if
 
-         ! Rebuilding the starting state must not advance the response.
-         if (hold_superad_reduction_factor) then
-            Gamma_factor = max(s% superad_reduction_factor(k), 1d0)
-         else if (use_turnover_limit) then
-            ! Only the current target contributes derivatives.
-            eta_inst = 1d0/Gamma_factor
-            s% superad_reduction_target(k) = eta_inst% val
-            Gamma_factor = 1d0/(eta_past + f_turnover*eta_inst)
+            if (use_turnover_limit) then
+               ! Past steps are fixed in Newton's solve. Only the current target contributes derivatives.
+               eta_inst = 1d0/Gamma_factor
+               s% superad_reduction_target(k) = eta_inst% val
+               Gamma_factor = 1d0/(eta_past + f_turnover*eta_inst)
+            end if
          end if
 
          if (k /= 0) s% superad_reduction_factor(k) = Gamma_factor% val

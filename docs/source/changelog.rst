@@ -23,9 +23,6 @@ For a more in-depth look at the new build system, see :doc:`developing/build-sys
 
 ``Tsurf_factor`` and the associated controls and history column have been removed as they affected nothing. These controls were effectively deprecated after the removal of the black body boundary condition in 21.12.1.
 
-Photos now include the superadiabatic turnover-limiter history. Earlier
-photos are incompatible; saved ``.mod`` starting models remain compatible.
-
 A substantial clean up of old or deprecated controls has been undertaken in
 ``star``, ``binary``, PGSTAR, and PGBINARY.
 
@@ -57,18 +54,14 @@ Additional controls are available for TDC envelope remeshing:
 - ``TDC_hydro_nz_inner`` adds geometrically spaced zones near the inner boundary.
 - ``TDC_hydro_nz_T_gradient`` adds zones according to the variation in ``logT`` below ``TDC_hydro_T_anchor`` while retaining the mass-based mesh.
 
-The new control ``superad_reduction_use_turnover_limit`` averages
-``eta = 1/Gamma_factor``, the factor applied to ``gradr-gradL``, over one
-accumulated convective turnover. Storage is limited to 64 history
-intervals. Merging adjacent intervals bounds memory use and introduces
-compression error. Remeshing and photo restarts preserve the stored history.
-See :ref:`reference/controls:superad_reduction_use_turnover_limit` for the
-turnover time and averaging method.
-
-During evolution, ``superad_reduction_max_logT`` sets the upper temperature
-for superadiabatic reduction, with a default of :math:`10^7\,\mathrm{K}`.
-The temperature selection and turnover time are fixed at the start of each
-step and held during solver iterations.
+Users can now set
+:ref:`superad_reduction_use_turnover_limit = .true. <reference/controls:superad_reduction_use_turnover_limit>`
+to limit how quickly superadiabatic reduction enhances convective transport. A passing wave
+can briefly push a layer toward its local Eddington limit or a density inversion.
+The limiter lets the enhancement build over a local convective turnover time,
+so a brief disturbance produces only part of the response to sustained driving.
+With either setting, the reduction applies below :math:`10^8\,\mathrm{K}` by
+default. Set :ref:`reference/controls:superad_reduction_max_logT` to change this cutoff.
 
 PGSTAR HR diagrams can now show labeled lines of constant stellar radius.
 Set ``show_HR_radius_lines = .true.`` in ``&pgstar`` to enable them (default
@@ -90,17 +83,9 @@ conserving total angular momentum. See
 Bug Fixes
 ---------
 
-Switching to radiative transport no longer overwrites saved convective
-velocities during photo loading or retries with
-``restore_mesh_on_retry = .true.``. Loading a photo also preserves the stored
-superadiabatic reduction while derived quantities are rebuilt, including
-when ``run_star_extras`` enables reduction at startup.
-
-Fixed the density-inversion contribution to superadiabatic reduction to
-use ``superad_reduction_Gamma_inv_scale`` instead of
-``superad_reduction_Gamma_limit_scale``, restoring the ``alpha_2`` term in
-Jermyn et al. (2023, equation 64). Results change only when the two scales
-differ.
+The density inversion term in superadiabatic reduction now uses
+``superad_reduction_Gamma_inv_scale``. Previously it used the scale for
+the Eddington term, ``superad_reduction_Gamma_limit_scale``.
 
 When ``add_double_points_to_pulse_data`` is enabled, the composition
 gradient used to place double points (see
