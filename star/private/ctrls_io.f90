@@ -398,6 +398,7 @@
     iter_for_resid_tol2, iter_for_resid_tol3, &
     solver_itermin, solver_itermin_until_reduce_min_corr_coeff, &
     solver_reduced_min_corr_coeff, do_solver_damping_for_neg_xa, &
+    solver_max_T_correction_factor, &
     scale_max_correction_for_negative_surf_lum, max_frac_for_negative_surf_lum, &
     hydro_mtx_max_allowed_abs_dlogT, hydro_mtx_max_allowed_abs_dlogRho, &
     min_logT_for_hydro_mtx_max_allowed, hydro_mtx_max_allowed_logT, &
@@ -408,6 +409,7 @@
     tiny_corr_coeff_limit, scale_correction_norm, corr_param_factor, &
     scale_max_correction, ignore_min_corr_coeff_for_scale_max_correction, &
     ignore_too_large_correction, ignore_species_in_max_correction, &
+    solver_use_T_reference, &
     corr_norm_jump_limit, max_corr_jump_limit, resid_norm_jump_limit, max_resid_jump_limit, RSP2_use_mass_interp_face_values, &
     corr_coeff_limit, tiny_corr_factor, solver_test_partials_call_number, solver_test_partials_iter_number, &
     max_tries1, solver_max_tries_before_reject, max_tries_for_retry, max_tries_after_5_retries, solver_test_partials_sink_name, &
@@ -1941,6 +1943,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  s% solver_itermin_until_reduce_min_corr_coeff = solver_itermin_until_reduce_min_corr_coeff
  s% solver_reduced_min_corr_coeff = solver_reduced_min_corr_coeff
  s% do_solver_damping_for_neg_xa = do_solver_damping_for_neg_xa
+ s% solver_max_T_correction_factor = solver_max_T_correction_factor
  s% scale_max_correction_for_negative_surf_lum = scale_max_correction_for_negative_surf_lum
  s% max_frac_for_negative_surf_lum = max_frac_for_negative_surf_lum
  s% hydro_mtx_max_allowed_abs_dlogT = hydro_mtx_max_allowed_abs_dlogT
@@ -1968,6 +1971,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  s% ignore_min_corr_coeff_for_scale_max_correction = ignore_min_corr_coeff_for_scale_max_correction
  s% ignore_too_large_correction = ignore_too_large_correction
  s% ignore_species_in_max_correction = ignore_species_in_max_correction
+ s% solver_use_T_reference = solver_use_T_reference
 
  s% corr_norm_jump_limit = corr_norm_jump_limit
  s% max_corr_jump_limit = max_corr_jump_limit
@@ -3632,6 +3636,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  solver_itermin_until_reduce_min_corr_coeff = s% solver_itermin_until_reduce_min_corr_coeff
  solver_reduced_min_corr_coeff = s% solver_reduced_min_corr_coeff
  do_solver_damping_for_neg_xa = s% do_solver_damping_for_neg_xa
+ solver_max_T_correction_factor = s% solver_max_T_correction_factor
  scale_max_correction_for_negative_surf_lum = s% scale_max_correction_for_negative_surf_lum
  max_frac_for_negative_surf_lum = s% max_frac_for_negative_surf_lum
  hydro_mtx_max_allowed_abs_dlogT = s% hydro_mtx_max_allowed_abs_dlogT
@@ -3659,6 +3664,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  ignore_min_corr_coeff_for_scale_max_correction = s% ignore_min_corr_coeff_for_scale_max_correction
  ignore_too_large_correction = s% ignore_too_large_correction
  ignore_species_in_max_correction = s% ignore_species_in_max_correction
+ solver_use_T_reference = s% solver_use_T_reference
 
  corr_norm_jump_limit = s% corr_norm_jump_limit
  max_corr_jump_limit = s% max_corr_jump_limit

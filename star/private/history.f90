@@ -290,8 +290,9 @@ contains
             m_div_h = min_m_div_h
          end if
 
-         call data_for_colors_history_columns(s%T(1), log10(s%grav(1)), s%R(1), m_div_h, &
-            s% model_number, s% colors_handle, num_colors_cols, colors_col_names, colors_col_vals, ierr)
+         call data_for_colors_history_columns(s% Teff, s% photosphere_logg, s% photosphere_r * Rsun, &
+            m_div_h, s% model_number, s% colors_handle, &
+            num_colors_cols, colors_col_names, colors_col_vals, ierr)
          if (ierr /= 0) then
             call dealloc
             return
@@ -2769,7 +2770,7 @@ contains
             end do
             val = safe_log10(val)
 
-         case(h_max_conv_vel_div_csound)
+         case(h_max_conv_vel_div_csound, h_max_eff_mix_speed_div_csound, h_max_effective_mixing_speed_div_csound)
             val = 0
             do k = 2, nz
                if (s% q(k) > s% max_conv_vel_div_csound_maxq) cycle
@@ -2779,16 +2780,25 @@ contains
                else
                   csound_face = s% csound_face(k)
                end if
-               if (csound_face > 0d0) val = max(val, s% conv_vel(k)/csound_face)
+               if (csound_face > 0d0) then
+                  if (c == h_max_conv_vel_div_csound) then
+                     if (.not. s% RSP_flag) val = max(val, s% mlt_vc(k)/csound_face)
+                  else
+                     val = max(val, get_effective_mixing_speed(s,k)/csound_face)
+                  end if
+               end if
             end do
 
          case(h_min_t_eddy)
-            val = 1d99
-            do k = 2, nz
-               if (s% conv_vel(k) <= 0) cycle
-               if (s% scale_height(k) / s% conv_vel(k) < val) &
-                  val = s% scale_height(k) / s% conv_vel(k)
-            end do
+            val = 0d0
+            if (.not. s% RSP_flag) then
+               val = 1d99
+               do k = 2, nz
+                  if (s% conv_vel(k) <= 0) cycle
+                  if (s% scale_height(k) / s% conv_vel(k) < val) &
+                     val = s% scale_height(k) / s% conv_vel(k)
+               end do
+            end if
 
          case(h_elapsed_time)
             val = s% total_elapsed_time

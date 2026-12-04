@@ -17,6 +17,7 @@
 
 
 &controls
+      use_momentum_outer_BC = .true.
 
 ! 300 km/s core infall stopping condition
      fe_core_infall_limit = 3d7

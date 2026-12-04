@@ -50,6 +50,7 @@ module const_def
    real(dp), parameter :: ln3 = 1.0986122886681096D+00  ! = log(3d0)
    real(dp), parameter :: lnPi = 1.14472988584940017414343_dp  ! = log(pi)
    real(dp), parameter :: ln10 = 2.3025850929940455_dp  ! = log(10d0)
+   real(qp), parameter :: ln10_qp = 2.3025850929940456840179914546843642076_qp
    real(dp), parameter :: iln10 = 0.43429448190325187_dp  ! = 1d0/log(10d0)
    real(dp), parameter :: a2rad = pi/180.0d0  ! angle to radians
    real(dp), parameter :: rad2a = 180.0d0/pi  ! radians to angle
@@ -127,6 +128,10 @@ module const_def
    real(dp), parameter :: Teffsun = 5772.0d0  ! solar effective temperature (K), IAU 2015 Resolution B3
    real(dp), parameter :: loggsun = 4.4380676273031332_dp  ! log10(mu_sun/(Rsun*Rsun)), can't call log10 because we don't have math_lib at this point
    real(dp), parameter :: mbolsun = 4.74d0  ! Bolometric magnitude of the Sun, IAU 2015 Resolution B2
+   ! Irradiance corresponding to M_bol = 0 (erg s^-1 cm^-2), IAU 2015 Resolution B2:
+   ! a source with L = Lsun observed from 10 pc has M_bol = mbolsun.
+   real(dp), parameter :: f_bol_zero_point = &
+      Lsun*10.0_dp**(0.4_dp*mbolsun)/(4.0_dp*pi*(10.0_dp*pc)**2)
 
    real(dp), parameter :: m_earth = mu_earth/standard_cgrav  ! earth mass (g)
    real(dp), parameter :: r_earth = 6.3781d8  ! earth equatorial radius (cm)
