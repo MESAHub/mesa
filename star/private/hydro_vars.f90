@@ -480,7 +480,7 @@
          use turb_info, only: set_mlt_vars, check_for_redo_MLT
          use star_utils, only: start_time, update_time, &
             set_m_grav_and_grav, set_scale_height, get_tau, &
-            set_abs_du_div_cs, set_conv_time_scales
+            set_abs_du_div_cs, conv_time_scale, set_conv_time_scales
          use hydro_rotation, only: set_rotation_info, compute_j_fluxes_and_extra_jdot
          use brunt, only: do_brunt_B, do_brunt_N2
          use mix_info, only: set_mixing_info
@@ -542,6 +542,10 @@
             if (failed('set_rotation_info')) return
          end if
 
+         ! Invalidate before MLT rebuilds the face cache for the current state.
+         if (.not. skip_mlt .and. .not. s% RSP_flag) &
+            s% reconstructed_face_state_valid(1:s%nz) = .false.
+
          if (.not. skip_grads) then
             if (dbg) write(*,*) 'call do_brunt_B'
             call do_brunt_B(s, nzlo, nzhi, ierr)  ! for unsmoothed_brunt_B
@@ -549,7 +553,12 @@
             if (dbg) write(*,*) 'call set_grads'
             call set_grads(s, ierr)
             if (failed('set_grads')) return
-            call set_conv_time_scales(s)  ! uses brunt_B
+            if (s% use_superad_reduction .and. s% superad_reduction_use_turnover_limit) then
+               ! Initialize the limiter's Brunt fallback before MLT updates the convective velocity.
+               do k=1,nz
+                  s% tau_conv_start(k) = conv_time_scale(s,k)
+               end do
+            end if
          end if
 
          if (.not. skip_mixing_info) then
@@ -563,9 +572,6 @@
          end if
 
          if (.not. skip_mlt .and. .not. s% RSP_flag) then
-
-            s% reconstructed_face_state_valid(1:s%nz) = .false.
-
             if (.not. skip_mixing_info) then
                if (s% make_gradr_sticky_in_solver_iters) then
                   s% fixed_gradr_for_rest_of_solver_iters(nzlo:nzhi) = .false.
@@ -611,7 +617,8 @@
                end if
             end if
 
-            call set_mlt_vars(s, nzlo, nzhi, ierr)
+            call set_mlt_vars(s, nzlo, nzhi, ierr, &
+               set_tau_conv = .not. skip_grads)
             if (failed('set_mlt_vars')) return
             if (dbg) write(*,*) 'call check_for_redo_MLT'
 
@@ -648,6 +655,8 @@
             end if
          end if
 
+         ! Use the same final face state as the conv_time_scale profile column.
+         if (.not. skip_grads) call set_conv_time_scales(s)
 
          if (s% doing_timing) &
             call update_time(s, time0, total, s% time_set_hydro_vars)
