@@ -11,6 +11,7 @@ by thermonuclear processes. This is generally sufficient for stellar
 structure calculations, but not for detailed nucleosynthesis studies.
 
 The default behavior (see ``auto_extend_net`` in ``star_job``) is:
+
 - include only 8 isotopes (h1, he3, he4, c12, n14, o16, ne20, mg24)
   until central depletion of helium (``basic.net``)
 - add si28 (``co_burn.net``) until central depletion of carbon
@@ -75,17 +76,13 @@ more complete coverage for hydrogen and helium burning
 
    for high temperatures where start to breakout of hot cno.
 
-.. describe::cno_extras_to_ni56
-
-   cno_extras + s30, ni56
-
-   extends rp breakout up to ni56
-
-   see Wallace & Woosley, ApjS, 45:389-420, 1981, Appendix C
-
-.. describe::_extras
+.. describe:: pp_extras
 
    basic + h2, li7, be7, b8
+
+.. describe:: pp_extras_plus_be9
+
+   pp_extras + be9
 
 .. describe:: pp_and_cno_extras
 
@@ -95,7 +92,64 @@ more complete coverage for hydrogen and helium burning
 
    pp_and_cno_extras + o18_and_ne22
 
+.. describe:: h_burn
 
+   44 species through si28 for the pp chains, CNO cycles (including hot CNO),
+   and the Ne-Na and Mg-Al cycles.
+
+
+AGB and super-AGB stars
+^^^^^^^^^^^^^^^^^^^^^^^
+
+.. describe:: agb
+
+   18 species through ne22 for AGB burning, including the
+   :math:`{}^{13}\mathrm{C}(\alpha,n){}^{16}\mathrm{O}` neutron source.
+
+.. describe:: sagb_NeNa
+
+   24 species, adding ne20, ne21, na21, na22, na23, and mg24 to the
+   ``agb`` isotope set to follow the Ne-Na cycle.
+
+.. describe:: sagb_NeNa_MgAl
+
+   29 species, adding mg25, mg26, al25, al26, and al27 to the
+   ``sagb_NeNa`` isotope set to follow the Mg-Al cycle.
+
+.. describe:: sagb_urca
+
+   Extends ``sagb_NeNa_MgAl`` to 38 species with electron captures and beta
+   decays along the A = 20, 23, 24, and 25 chains, and oxygen fusion.
+
+.. describe:: sagb_urca_mg24ag
+
+   Adds :math:`{}^{24}\\mathrm{Mg}(\\alpha,\\gamma){}^{28}\\mathrm{Si}` and its
+   reverse to ``sagb_urca``.
+
+.. describe:: sagb_urca_mg24ag_a27
+
+   Adds mg27 and na27 to ``sagb_urca_mg24ag``, with electron captures from
+   al27 to mg27 to na27 and the reverse beta decays.
+
+.. describe:: urca_141
+
+   Extends the 40-species isotope set in ``sagb_urca_mg24ag_a27`` to 141 species
+   through ni62. Includes iron-group isotopes to follow electron captures in the
+   ashes behind the oxygen flame during the deflagration that precedes an
+   electron-capture supernova.
+
+
+rapid proton capture
+^^^^^^^^^^^^^^^^^^^^
+
+.. describe:: rp
+
+   304 species through te107 for explosive hydrogen burning in Type I X-ray bursts.
+   The isotope list follows `Fisker et al. (2008, Table 1) <https://doi.org/10.1086/521104>`__.
+
+.. describe:: rp_153
+
+   A 153-species subset of ``rp`` ending at ni56.
 
 extensions of the basic net for C/O burning and alpha chains
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -103,6 +157,10 @@ extensions of the basic net for C/O burning and alpha chains
 .. describe:: co_burn
 
    basic + si28
+
+.. describe:: co_burn_extras
+
+   co_burn + o18, ne22
 
 .. describe:: alpha_s32
 
@@ -144,9 +202,109 @@ extensions of the basic net for C/O burning and alpha chains
 
    approx20 + cr56
 
+.. describe:: approx21_plus_co56
+
+   approx21 + co56
+
 .. describe:: ns_he
 
    approx21 + (a,p)*(p,g) intermediates for alpha links + "bypass" for c12
+
+
+Numbered MESA networks
+^^^^^^^^^^^^^^^^^^^^^^
+
+For pre-supernova evolution, ``mesa_80``, ``mesa_128``, ``mesa_161``, and
+``mesa_206`` cover progressively more isotopes through zinc.
+
+.. describe:: mesa_28
+
+   28 species through neon.
+
+.. describe:: mesa_45
+
+   45 species through sulfur.
+
+.. describe:: mesa_49
+
+   ``mesa_45`` + si29, si30, s33, and s34.
+
+.. describe:: mesa_67
+
+   67 species through nickel, including ni55 through ni65.
+
+.. describe:: mesa_75
+
+   75 species through zinc, including cu59 and zn60.
+
+.. describe:: mesa_80
+
+   80 species through zinc, including fe52, fe53, fe54, and fe56.
+
+.. describe:: mesa_125
+
+   125 species through nickel, including ni55 through ni68.
+
+.. describe:: mesa_126
+
+   126 species through nickel, including ni56 through ni65.
+
+.. describe:: mesa_128
+
+   Extends ``mesa_80`` to 128 species, including fe52 through fe58.
+
+.. describe:: mesa_151
+
+   151 species through nickel, including ni56 through ni65.
+
+.. describe:: mesa_160
+
+   160 species through nickel, including fe51 through fe66.
+
+.. describe:: mesa_161
+
+   Extends ``mesa_128`` to 161 species, including fe51 through fe61.
+
+.. describe:: mesa_179
+
+   Extends ``mesa_151`` to 179 species with isotopes of copper, zinc, gallium,
+   and germanium.
+
+.. describe:: mesa_201
+
+   201 species through zinc, including fe51 through fe66 and ni55 through ni68.
+
+.. describe:: mesa_204
+
+   ``mesa_201`` + mn57, mn58, and mn59.
+
+.. describe:: mesa_206
+
+   ``mesa_204`` + o14 and ne18.
+
+.. describe:: mesa_235
+
+   235 species through germanium, including ge70 through ge73.
+
+.. describe:: mesa_330
+
+   330 species through germanium, including ge62 through ge70.
+
+.. describe:: mesa_495
+
+   495 species through technetium, including tc89 through tc91.
+
+.. describe:: mesa_833
+
+   833 species through tin, including sn104 through sn125.
+
+.. describe:: mesa_1508
+
+   1,506 species through xenon, including xe108 through xe136.
+
+.. describe:: mesa_3335
+
+   3,332 species through astatine, including at210 and at211.
 
 
 Creating a custom net

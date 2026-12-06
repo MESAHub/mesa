@@ -1,0 +1,171 @@
+! Extended Urca network with all species from sagb_urca_mg24ag_a27.net.
+! Use h1 for free protons in the generated reactions.
+      add_isos_and_reactions(
+         neut
+         h1
+         h2
+         he3
+         he4
+         li7
+         be7
+         be8
+         be9
+         b8
+         c12
+         c13
+         n13
+         n14
+         n15
+         o14
+         o15
+         o16
+         o17
+         o18
+         o19
+         o20
+         f17
+         f18
+         f19
+         f20
+         f23
+         ne18
+         ne19
+         ne20
+         ne21
+         ne22
+         ne23
+         ne24
+         ne25
+         na21
+         na22
+         na23
+         na24
+         na25
+         na27
+         mg24
+         mg25
+         mg26
+         mg27
+         mg28
+         mg29
+         mg30
+         mg31
+         mg32
+         al25
+         al26
+         al27
+         al28
+         al29
+         al30
+         al31
+         al32
+         si28
+         si29
+         si30
+         si31
+         si32
+         si33
+         si34
+         p29
+         p30
+         p31
+         p32
+         p33
+         p34
+         p35
+         s32
+         s33
+         s34
+         s35
+         cl35
+         cl37
+         ar36
+         ar37
+         ar38
+         ar39
+         ar40
+         k39
+         k41
+         k43
+         ca40
+         ca41
+         ca42
+         ca43
+         ca44
+         ca45
+         ca46
+         sc45
+         sc47
+         sc49
+         ti44
+         ti45
+         ti46
+         ti47
+         ti48
+         ti49
+         ti50
+         v49
+         v51
+         v53
+         cr48
+         cr49
+         cr50
+         cr51
+         cr52
+         cr53
+         cr54
+         cr56
+         mn52
+         mn53
+         mn54
+         mn55
+         mn56
+         mn57
+         fe52
+         fe53
+         fe54
+         fe55
+         fe56
+         fe57
+         fe58
+         fe60
+         co56
+         co57
+         co58
+         co59
+         co60
+         co61
+         ni56
+         ni57
+         ni58
+         ni59
+         ni60
+         ni61
+         ni62
+      )
+
+      ! add_isos_and_reactions already adds these SAGB reactions.
+      ! add_reactions(
+      !    r_ne20_wk_f20
+      !    r_f20_wk-minus_ne20
+      !    r_f20_wk_o20
+      !    r_o20_wk-minus_f20
+      !    r_na23_wk_ne23
+      !    r_ne23_wk-minus_na23
+      !    r_ne23_wk_f23
+      !    r_f23_wk-minus_ne23
+      !    r_mg24_wk_na24
+      !    r_na24_wk-minus_mg24
+      !    r_na24_wk_ne24
+      !    r_ne24_wk-minus_na24
+      !    r_mg25_wk_na25
+      !    r_na25_wk-minus_mg25
+      !    r_na25_wk_ne25
+      !    r_ne25_wk-minus_na25
+      !    r_al27_wk_mg27
+      !    r_mg27_wk-minus_al27
+      !    r_mg27_wk_na27
+      !    r_na27_wk-minus_mg27
+      !    r_mg24_ag_si28
+      !    r_si28_ga_mg24
+      ! )

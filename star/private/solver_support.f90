@@ -1125,7 +1125,6 @@
             if (do_lnT) then
 
                s% lnT(k) = x(i_lnT)
-               s% T(k) = exp(s% lnT(k))
                s% dxh_lnT(k) = s% solver_dx(i_lnT,k)
                if (abs(s% lnT(k) - s% lnT_start(k)) > &
                        ln10*s% hydro_mtx_max_allowed_abs_dlogT .and. &
@@ -1160,7 +1159,11 @@
                   ierr = -1
                   return
                end if
-               s% T(k) = exp(s% lnT(k))
+               if (s% solver_use_T_reference) then
+                  s% T(k) = s% solver_T_reference(k)*exp(s% solver_dx(i_lnT,k))
+               else
+                  s% T(k) = exp(s% lnT(k))
+               end if
                if (is_bad_num(s% T(k))) then
                   s% retry_message = 'bad num for T'
                   if (s% stop_for_bad_nums) then
@@ -1533,6 +1536,7 @@
             vol00 = volp1 + cell_vol
             s% lnR(k) = log(vol00/four_thirds_pi)/3
             dx(s% i_lnR,k) = s% lnR(k) - xh_start(s% i_lnR,k)
+            s% dxh_lnR(k) = dx(s% i_lnR,k)
          end do
          call edit_dlnR_dt_above_k_below_just_added(s, xh_start)
       end subroutine edit_lnR

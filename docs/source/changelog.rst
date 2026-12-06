@@ -54,12 +54,22 @@ Additional controls are available for TDC envelope remeshing:
 - ``TDC_hydro_nz_inner`` adds geometrically spaced zones near the inner boundary.
 - ``TDC_hydro_nz_T_gradient`` adds zones according to the variation in ``logT`` below ``TDC_hydro_T_anchor`` while retaining the mass-based mesh.
 
+Users can now set
+:ref:`superad_reduction_use_turnover_limit = .true. <reference/controls:superad_reduction_use_turnover_limit>`
+to limit how quickly superadiabatic reduction enhances convective transport. A passing wave
+can briefly push a layer toward its local Eddington limit or a density inversion.
+The limiter lets the enhancement build over a local convective turnover time,
+so a brief disturbance produces only part of the response to sustained driving.
+With either setting, the reduction applies below :math:`10^8\,\mathrm{K}` by
+default. Set :ref:`reference/controls:superad_reduction_max_logT` to change this cutoff.
+
 PGSTAR HR diagrams can now show labeled lines of constant stellar radius.
 Set ``show_HR_radius_lines = .true.`` in ``&pgstar`` to enable them (default
 ``.false.``). See :ref:`reference/pgstar:HR window` and
 `gh-1091 <https://github.com/MESAHub/mesa/pull/1091>`_.
 
 Additional ``pgstar`` plots to visualize residuals of equations:
+
 - Kippenhahn-style diagram (with mass on the y-axis and model number on the x-axis) colored by ``safe_log10(maxval(abs(s%equ(1:neq, k))))``, which is the logarithm of the absolute value of the biggest residual at cell ``k`` for the *accepted* iteration of MESA's Newton-Raphson solver. The y-axis can be mass, logR, or tau.
 - Time evolution of the maximum residual across mesh points for each structure equation (ignores chemical composition equations). See ``Kipp_residuals_*`` and ``Max_eq_resid_*`` in ``pgstar.defaults``
 
@@ -72,6 +82,26 @@ conserving total angular momentum. See
 
 Bug Fixes
 ---------
+
+The density inversion term in superadiabatic reduction now uses
+``superad_reduction_Gamma_inv_scale``. Previously it used the scale for
+the Eddington term, ``superad_reduction_Gamma_limit_scale``.
+
+When ``add_double_points_to_pulse_data`` is enabled, the composition
+gradient used to place double points (see
+:ref:`reference/controls:threshold_grad_mu_for_double_point`) is now
+evaluated from the mean molecular weight of the composition alone,
+``abar/(1 + zbar)``, rather than from ``mu`` (which includes the free
+electrons supplied by the EOS). Previously, partial ionization zones
+could trigger double points where the composition is uniform,
+introducing spurious density discontinuities into exported pulsation
+models; as faces crossed the threshold from one model to the next,
+oscillation frequencies could jump discontinuously. Pulsation models
+with double points may therefore differ from those written by earlier
+versions.
+
+Fixed a regex parsing issue in `shmesa change` that prevented controls like
+`x_ctrl(1)` from being parsed correctly.
 
 The ``colors`` module now checks Hermite-interpolated spectra for unphysical
 fluxes, sets negligible negative undershoots to zero, and falls back to
@@ -103,6 +133,11 @@ energies now use double-precision literals. See
 :ref:`the known bugs entry <skye_ion_offset_normalization_bug>` and
 `gh-1086 <https://github.com/MESAHub/mesa/issues/1086>`_.
 
+Fixed a missing factor in the second derivative of the liquid electron-ion
+screening free energy in the PC EOS, correcting the screening contribution
+to the density derivative of pressure. See
+`gh-1133 <https://github.com/MESAHub/mesa/pull/1133>`_.
+
 Fixed a typo in the OPLIB hydrogen grid that could cause incorrect opacities or interpolation failures at low hydrogen abundance; see `gh-1078 <https://github.com/MESAHub/mesa/pull/1078>`_.
 
 Fixed a bug in the dPrad/dm temperature equation where rotational mixing could
@@ -123,6 +158,10 @@ Removed duplicate treatment of ``n14(a,g)f18(e+nu)o18`` in networks that
 include both the explicit hot CNO reactions and the corresponding approximate
 reaction. See :ref:`the known bugs entry <duplicate_n14ag_rate_bug>` and
 `gh-1056 <https://github.com/MESAHub/mesa/issues/1056>`_.
+
+Fixed the JINA Reaclib lookup for three-to-one reactions to try the reverse
+one-to-three reaction when the forward rate is missing. See
+`gh-1135 <https://github.com/MESAHub/mesa/pull/1135>`_.
 
 Fixed the hydrodynamic drag energy term so that it is only included when
 ``v_flag = .true.``. Previously, using ``u_flag`` with a nonzero
@@ -152,13 +191,17 @@ Fixed a small bug where diffusive overshooting (overmixing) routines did not
 respect changes to the mixing length set by ``other_alpha_mlt``, and used the
 ``mixing_length_alpha`` instead. See `gh-1003 <https://github.com/MESAHub/mesa/pull/1003>`_.
 
-The parameter ``report_max_infall_inside_fe_core`` was ignored in versions r25.12.1 and r26.4.1 and always had it's default value. See `gh-981 https://github.com/MESAHub/mesa/pull/981`_.
+The parameter ``report_max_infall_inside_fe_core`` was ignored in versions r25.12.1 and r26.4.1 and always had it's default value. See `gh-981 <https://github.com/MESAHub/mesa/pull/981>`_.
 
 ``fe_core_infall_limit`` now obeys ``when_to_stop_rtol`` and ``when_to_stop_atol`` again (broken since r11532).
 
 Fixed the OPAL/SCVH blend in metallicity, which could cause discontinuities
 in the EOS at ``Z = 0.04`` with the default blend limits. See
 :ref:`the known bugs entry <opal_scvh_high_z_blend_bug>`.
+
+Corrected swapped derivatives of the HELM/ideal-gas EOS blend weight with
+respect to log density and log temperature. See
+`gh-1134 <https://github.com/MESAHub/mesa/pull/1134>`_.
 
 .. note:: Before releasing a new version of MESA, move `Changes in main` to a new section below with the version number as the title, and add a new `Changes in main` section at the top of the file (see ``changelog_template.rst``).
 

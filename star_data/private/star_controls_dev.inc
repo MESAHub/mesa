@@ -3,6 +3,9 @@
          logical :: use_TDC_Y_face_seeded_newton
          character(32) :: hydro_matrix_solver
 
+         logical :: solver_use_T_reference
+         real(dp) :: solver_max_T_correction_factor
+
          logical :: TDC_adjust_mass_fallback_to_mlt
          logical :: include_mlt_Pturb_in_thermodynamic_gradients
          logical :: use_TDC_enthalpy_flux_limiter
