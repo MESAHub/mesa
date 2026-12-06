@@ -584,7 +584,7 @@ contains
       subroutine set_no_mixing()
          mixing_type = no_mixing
          gradT = gradr
-         Y_face = gradT - gradL
+         Y_face = gradT - tdc_gradL
          conv_vel = 0d0
          D = 0d0
          Gamma = 0d0
