@@ -164,6 +164,8 @@
          contains
 
          subroutine do_solver_work
+            integer :: i_lnT, k_max_dlnT
+            real(dp) :: max_dlnT, dlnT_limit
             include 'formats'
 
             err_msg = ''
@@ -419,6 +421,18 @@
                if (ierr /= 0) then  ! correction cannot be fixed
                   call oops('correction rejected by Bdomain')
                   exit iter_loop
+               end if
+
+               i_lnT = s% i_lnT
+               if (s% solver_max_T_correction_factor > 1d0 .and. i_lnT > 0 .and. i_lnT <= nvar) then
+                  k_max_dlnT = maxloc(abs(soln(i_lnT,1:nz)*s% x_scale(i_lnT,1:nz)), dim=1)
+                  max_dlnT = abs(soln(i_lnT,k_max_dlnT)*s% x_scale(i_lnT,k_max_dlnT))
+                  dlnT_limit = log(s% solver_max_T_correction_factor)
+                  if (correction_factor*max_dlnT > dlnT_limit) then
+                     correction_factor = dlnT_limit/max_dlnT
+                     if (s% trace_solver_damping) write(*,4) 'temperature correction limit', &
+                        s% model_number, iter, k_max_dlnT, correction_factor
+                  end if
                end if
 
                if (min_corr_coeff < 1d0) then
@@ -870,7 +884,7 @@
 
                ! reduce alam and try again
                if (first_time) then
-                  tmplam = -slope/(2*(f-fold-slope))
+                  tmplam = -slope*alam*alam/(2*(f-fold-alam*slope))
                   first_time = .false.
                   if (dbg_adjust) then
                      write(*,5) 'slope', k, iter, s% solver_iter, &
@@ -879,8 +893,8 @@
                         s% model_number, f
                      write(*,5) 'fold', k, iter, s% solver_iter, &
                         s% model_number, fold
-                     write(*,5) '2*(f-fold-slope)', k, iter, s% solver_iter, &
-                        s% model_number, 2*(f-fold-slope)
+                     write(*,5) '2*(f-fold-alam*slope)', k, iter, s% solver_iter, &
+                        s% model_number, 2*(f-fold-alam*slope)
                   end if
                else  ! have two prior f values to work with
                   rhs1 = f - fold - alam*slope
@@ -943,6 +957,8 @@
 
             end do search_loop
 
+            ! Restore corrections only if they were saved for the line search.
+            if (skip_eval_f) return
             do k=1,nz
                do i=1,nvar
                   s% solver_dx(i,k) = dxsave(i,k)
@@ -1943,6 +1959,7 @@
                if (associated(band1)) call fill_with_NaNs(band1)
             end if
 
+            ddx = 0d0
             dxsave(1:nvar,1:nz) => dxsave1(1:neq)
             ddxsave(1:nvar,1:nz) => ddxsave1(1:neq)
             B(1:nvar,1:nz) => B1(1:neq)
