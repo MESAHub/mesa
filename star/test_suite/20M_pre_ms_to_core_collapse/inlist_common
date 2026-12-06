@@ -6,7 +6,6 @@
 
       change_net = .true.
       new_net_name = 'approx21_cr60_plus_co56.net'
-      adv_net = 'approx21_cr60_plus_co56.net'
       dump_missing_metals_into_heaviest = .false.
       
       ! Example ccsn network for properly capturing the energy generation rate during all stages
@@ -98,7 +97,6 @@
 ! mlt
       mixing_length_alpha = 1.5
       MLT_option = 'TDC'
-      TDC_include_eturb_in_energy_equation = .true.
 
       ! If you would like to be bold, try radiative damping, although it
       ! is a departure from the mlt limit of 'TDC'
@@ -310,9 +308,10 @@
       ! for O-Ne flames.
       use_gold2_tolerances = .false.
 
-      fix_d_eos_dxa_partials = .true.
+      fix_d_eos_dxa_partials = .false.
 
       use_gold_tolerances = .true.
+      solver_use_T_reference = .true.
       tol_correction_high_T_limit = 1d9 ! Switch to lower tol at high temp for large Mass
       gold_solver_iters_timestep_limit = 20
 
@@ -323,7 +322,6 @@
       convergence_ignore_equL_residuals = .false.
       make_gradr_sticky_in_solver_iters = .true.
       xa_scale = 1d-5
-      iter_for_resid_tol2 = 10
       min_timestep_limit = 1d-12 ! (seconds) ! 1d-20 if things are sticky
 
       warn_rates_for_high_temp = .true.
@@ -343,7 +341,7 @@
       op_split_burn = .false.
       op_split_burn_min_T = 4d9 
       burn_steps_limit = 150
-      burn_steps_hard_limit = 250
+      burn_steps_hard_limit = 500
       op_split_burn_eps = 1d-5
       op_split_burn_odescal = 1d-5
 

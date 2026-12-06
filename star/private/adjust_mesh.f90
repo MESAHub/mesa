@@ -423,7 +423,7 @@
          end if
          if (dbg_remesh) write(*,*) 'back from do_mesh_adjust'
 
-         ! Use the same mass weights for interval widths and target integrals.
+         ! Interpolate each interval's width and integral together to preserve a constant target on the new mesh.
          nh = s% num_superad_reduction_history
          if (nh > 0) then
             j = 1

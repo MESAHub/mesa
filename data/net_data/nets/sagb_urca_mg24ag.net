@@ -1,0 +1,36 @@
+      include 'sagb_NeNa_MgAl.net'
+
+      ! Weak chains from Schwab et al. (2017), doi:10.5281/zenodo.2590727.
+      add_isos(
+         o20
+         f20
+         f23
+         ne23
+         ne24
+         na24
+         ne25
+         na25
+         si28
+      )
+
+      add_reactions(
+         r_ne20_wk_f20
+         r_f20_wk-minus_ne20
+         r_f20_wk_o20
+         r_o20_wk-minus_f20
+         r_na23_wk_ne23
+         r_ne23_wk-minus_na23
+         r_ne23_wk_f23
+         r_f23_wk-minus_ne23
+         r_mg24_wk_na24
+         r_na24_wk-minus_mg24
+         r_na24_wk_ne24
+         r_ne24_wk-minus_na24
+         r_mg25_wk_na25
+         r_na25_wk-minus_mg25
+         r_na25_wk_ne25
+         r_ne25_wk-minus_na25
+         r1616
+         r_mg24_ag_si28
+         r_si28_ga_mg24
+      )

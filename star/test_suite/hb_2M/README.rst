@@ -155,7 +155,7 @@ We use the same metal fraction, opacity tables, and nuclear reactions network as
 ---------
 
 As before, we use the dedt form of the energy equation for good energy conservation.
-The solver checks the energy equation residuals throughout the helium flash.
+During the helium flash, the solver omits the temperature-gradient residual from its convergence check.
 
 .. literalinclude:: ../../../star/test_suite/hb_2M/inlist_to_ZACHeB
    :start-after: &controls

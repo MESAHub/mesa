@@ -362,7 +362,8 @@
       real(dp), pointer :: superad_reduction_du(:)
       ! Instantaneous 1/Gamma_factor from the latest convection evaluation.
       real(dp), pointer :: superad_reduction_target(:)
-      ! eta = eta_past + min(du,1)*target; eta_past is fixed during the solve.
+      ! eta_past is the contribution from earlier timesteps to the current turnover mean.
+      ! It stays fixed during the solve, with eta = eta_past + min(du,1)*target.
       real(dp), pointer :: superad_reduction_eta_past(:)
 
       ! mixing length alpha for MLT (can be set by user and can vary within model)
@@ -833,6 +834,7 @@
          real(dp), pointer :: xh_start(:,:) ! (nvar_hydro,nz)
          real(dp), pointer :: xa_start(:,:) ! (species,nz)
          real(dp), pointer :: xa_sub_xa_start(:,:) ! (species,nz)
+         real(dp), pointer :: solver_T_reference(:) ! (nz)
          real(dp), pointer :: lnd_start(:) ! (nz)
          real(dp), pointer :: Peos_start(:) ! (nz)
          real(dp), pointer :: Peos_face_start(:) ! (nz)

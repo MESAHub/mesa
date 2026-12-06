@@ -310,6 +310,10 @@
          if (ierr /= 0) return
          use_turnover_limit = s% use_superad_reduction .and. &
             s% superad_reduction_use_turnover_limit .and. .not. s% RSP_flag
+         if (use_turnover_limit .and. .not. s% calculate_Brunt_B) then
+            call mesa_error(__FILE__,__LINE__, &
+               'superad_reduction_use_turnover_limit requires calculate_Brunt_B = .true.')
+         end if
 
          s% termination_code = 0
          s% retry_message = ''
@@ -345,7 +349,7 @@
             end do
          end if
          s% superad_reduction_du(1:s% nz) = 0d0
-         call set_superad_reduction_cache(s, s% nz)
+         call set_superad_reduction_eta_past(s, s% nz)
 
          if (s% timestep_hold > s% model_number + 10000) then
             write(*,3) 'ERROR: s% timestep_hold', s% timestep_hold, s% model_number
@@ -465,7 +469,7 @@
                   end if
                end if
             end do
-            call set_superad_reduction_cache(s, s% nz)
+            call set_superad_reduction_eta_past(s, s% nz)
             s% okay_to_set_superad_reduction_factor = .true.
             s% need_to_setvars = .true.
          end if
