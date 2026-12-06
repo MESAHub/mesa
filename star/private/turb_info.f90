@@ -429,7 +429,7 @@
       subroutine set_no_mixing_superad_reduction(s,k)
          type (star_info), pointer :: s
          integer, intent(in) :: k
-         real(dp) :: fraction
+         real(dp) :: turnover_fraction
 
          if (.not. s% have_superad_reduction_factor) s% superad_reduction_factor(k) = 1d0
          if (s% doing_finish_load_model) return
@@ -441,8 +441,8 @@
                s% num_superad_reduction_history == 0) return
          ! A radiative face contributes a neutral target for the current interval.
          s% superad_reduction_target(k) = 1d0
-         fraction = min(s% superad_reduction_du(k),1d0)
-         s% superad_reduction_factor(k) = 1d0/(s% superad_reduction_eta_past(k) + fraction)
+         turnover_fraction = min(s% superad_reduction_du(k),1d0)
+         s% superad_reduction_factor(k) = 1d0/(s% superad_reduction_eta_past(k) + turnover_fraction)
       end subroutine set_no_mixing_superad_reduction
 
 

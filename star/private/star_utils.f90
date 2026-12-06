@@ -107,7 +107,7 @@
       public :: set_scale_height
       public :: set_abs_du_div_cs
       public :: set_conv_time_scales
-      public :: superad_history_integral, compact_superad_history, advance_superad_history, set_superad_reduction_cache
+      public :: superad_history_integral, compact_superad_history, advance_superad_history, set_superad_reduction_eta_past
       public :: commit_superad_history
       public :: set_rv_info
       public :: smooth
@@ -3804,21 +3804,21 @@
          real(dp), intent(inout) :: du(:,:), eta_du(:,:)
          integer, intent(inout) :: nh
          integer, intent(in) :: nz
-         real(dp) :: a, b, small, large, score, best_score, eta, scale, norm, cross
+         real(dp) :: a, b, small, large, max_merge_error, min_merge_error, eta, scale, norm, cross
          integer :: j, k, pair
 
          if (nh < max_superad_reduction_history) return
-         best_score = huge(1d0)
+         min_merge_error = huge(1d0)
          pair = 1
          do j=1,nh-1
-            score = 0d0
+            max_merge_error = 0d0
             do k=1,nz
                a = du(j,k)
                b = du(j+1,k)
                small = min(a,b)
                large = max(a,b)
                ! The largest error within this pair is a*b/(a+b) times the absolute difference in mean targets.
-               if (small > 0d0) score = max(score, &
+               if (small > 0d0) max_merge_error = max(max_merge_error, &
                   (small/(1d0+small/large))*abs(eta_du(j,k)/a-eta_du(j+1,k)/b))
                if (k > 1) then
                   scale = max(a,b,du(j,k-1),du(j+1,k-1))
@@ -3828,13 +3828,13 @@
                      cross = abs( &
                         ((du(j+1,k-1)/scale)/norm)*eta_du(j,k) + ((b/scale)/norm)*eta_du(j,k-1) - &
                         (((du(j,k-1)/scale)/norm)*eta_du(j+1,k) + ((a/scale)/norm)*eta_du(j+1,k-1)))
-                     score = max(score,cross)
+                     max_merge_error = max(max_merge_error,cross)
                   end if
                end if
-               if (score >= best_score) exit
+               if (max_merge_error >= min_merge_error) exit
             end do
-            if (score < best_score) then
-               best_score = score
+            if (max_merge_error < min_merge_error) then
+               min_merge_error = max_merge_error
                pair = j
             end if
          end do
@@ -3912,20 +3912,20 @@
       end subroutine commit_superad_history
 
 
-      subroutine set_superad_reduction_cache(s, nz)
+      subroutine set_superad_reduction_eta_past(s, nz)
          type(star_info), pointer :: s
          integer, intent(in) :: nz
-         real(dp) :: fraction
+         real(dp) :: turnover_fraction
          integer :: k, nh
 
          nh = s% num_superad_reduction_history
          if (nh == 0) return
          do k=1,nz
-            fraction = min(s% superad_reduction_du(k),1d0)
+            turnover_fraction = min(s% superad_reduction_du(k),1d0)
             s% superad_reduction_eta_past(k) = superad_history_integral( &
-               s% superad_reduction_history_du(1:nh,k), s% superad_reduction_history_eta_du(1:nh,k), 1d0-fraction)
+               s% superad_reduction_history_du(1:nh,k), s% superad_reduction_history_eta_du(1:nh,k), 1d0-turnover_fraction)
          end do
-      end subroutine set_superad_reduction_cache
+      end subroutine set_superad_reduction_eta_past
 
 
       real(dp) function QHSE_time_scale(s,k) result(tau_qhse)

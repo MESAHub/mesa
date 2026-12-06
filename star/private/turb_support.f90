@@ -231,8 +231,8 @@ contains
       real(dp) :: conv_vel_start, scale, max_conv_vel, Y_face_guess
 
       ! these are used by use_superad_reduction
-      real(dp) :: Gamma_limit, scale_value1, scale_value2, diff_grads_limit, reduction_limit, lambda_limit
-      real(dp) :: f_turnover, eta_past
+      real(dp) :: Gamma_limit, eddington_scale, density_inversion_scale, diff_grads_limit, reduction_limit, lambda_limit
+      real(dp) :: turnover_fraction, eta_past
       type(auto_diff_real_star_order1) :: eta_inst, Lrad_div_Ledd, Gamma_inv_threshold, Gamma_factor, alfa0, &
          diff_grads_factor, Gamma_term, exp_limit, gradr_scaled, Eq_div_w, check_Eq, mlt_Pturb, Ptot
       logical :: test_partials, using_TDC, have_Y_face_guess, hold_superad_reduction_factor, use_turnover_limit
@@ -320,9 +320,9 @@ contains
       ! Paths that skip the reduction still contribute a neutral target.
       if (use_turnover_limit) then
          s% superad_reduction_target(k) = 1d0
-         f_turnover = min(s% superad_reduction_du(k),1d0)
+         turnover_fraction = min(s% superad_reduction_du(k),1d0)
          eta_past = s% superad_reduction_eta_past(k)
-         s% superad_reduction_factor(k) = 1d0/(eta_past + f_turnover)
+         s% superad_reduction_factor(k) = 1d0/(eta_past + turnover_fraction)
       end if
 
       ! Bail if we asked for no mixing, or if parameters are bad.
@@ -493,7 +493,7 @@ contains
          ! Discard this trial's reduction along with its convective flux.
          if (use_turnover_limit) then
             s% superad_reduction_target(k) = 1d0
-            s% superad_reduction_factor(k) = 1d0/(eta_past + f_turnover)
+            s% superad_reduction_factor(k) = 1d0/(eta_past + turnover_fraction)
          else if (s% use_superad_reduction .and. k > 0 .and. .not. hold_superad_reduction_factor) then
             s% superad_reduction_factor(k) = 1d0
          end if
@@ -510,8 +510,8 @@ contains
             end if
 
             Gamma_limit = s% superad_reduction_Gamma_limit
-            scale_value1 = s% superad_reduction_Gamma_limit_scale
-            scale_value2 = s% superad_reduction_Gamma_inv_scale
+            eddington_scale = s% superad_reduction_Gamma_limit_scale
+            density_inversion_scale = s% superad_reduction_Gamma_inv_scale
             diff_grads_limit = s% superad_reduction_diff_grads_limit
             reduction_limit = s% superad_reduction_limit
             Lrad_div_Ledd = 4d0*crad/3d0*pow4(T)/P*gradT
@@ -530,17 +530,17 @@ contains
                   if (Lrad_div_Ledd > Gamma_limit) then
                      alfa0 = Lrad_div_Ledd/Gamma_limit-1d0
                      if (alfa0 < 1d0) then
-                        Gamma_term = Gamma_term + scale_value1*(0.5d0*alfa0*alfa0)
+                        Gamma_term = Gamma_term + eddington_scale*(0.5d0*alfa0*alfa0)
                      else
-                        Gamma_term = Gamma_term + scale_value1*(alfa0-0.5d0)
+                        Gamma_term = Gamma_term + eddington_scale*(alfa0-0.5d0)
                      end if
                   end if
                   if (Lrad_div_Ledd% val > Gamma_inv_threshold) then
                      alfa0 = Lrad_div_Ledd/Gamma_inv_threshold-1d0
                      if (alfa0 < 1d0) then
-                        Gamma_term = Gamma_term + scale_value2*(0.5d0*alfa0*alfa0)
+                        Gamma_term = Gamma_term + density_inversion_scale*(0.5d0*alfa0*alfa0)
                      else
-                        Gamma_term = Gamma_term + scale_value2*(alfa0-0.5d0)
+                        Gamma_term = Gamma_term + density_inversion_scale*(alfa0-0.5d0)
                      end if
                   end if
 
@@ -560,7 +560,7 @@ contains
                ! Past steps are fixed in Newton's solve. Only the current target contributes derivatives.
                eta_inst = 1d0/Gamma_factor
                s% superad_reduction_target(k) = eta_inst% val
-               Gamma_factor = 1d0/(eta_past + f_turnover*eta_inst)
+               Gamma_factor = 1d0/(eta_past + turnover_fraction*eta_inst)
             end if
          end if
 

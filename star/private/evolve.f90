@@ -357,7 +357,7 @@
             end do
          end if
          s% superad_reduction_du(1:s% nz) = 0d0
-         call set_superad_reduction_cache(s, s% nz)
+         call set_superad_reduction_eta_past(s, s% nz)
 
          if (s% timestep_hold > s% model_number + 10000) then
             write(*,3) 'ERROR: s% timestep_hold', s% timestep_hold, s% model_number
@@ -476,7 +476,7 @@
                   end if
                end if
             end do
-            call set_superad_reduction_cache(s, s% nz)
+            call set_superad_reduction_eta_past(s, s% nz)
             s% okay_to_set_superad_reduction_factor = .true.
             s% need_to_setvars = .true.
          end if
