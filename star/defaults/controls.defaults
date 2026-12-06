@@ -2546,28 +2546,102 @@
 
       ! use_superad_reduction
       ! ~~~~~~~~~~~~~~~~~~~~~
+      ! Enhance convective energy transport in superadiabatic layers near the local
+      ! Eddington limit or the onset of a density inversion. This is an implicit
+      ! alternative to ``okay_to_reduce_gradT_excess`` (Jermyn et al. 2023, Section 7.2).
+      !
+      ! Let :math:`\nabla_{\rm rad}` be the temperature gradient needed for radiation
+      ! to carry the full luminosity and :math:`\nabla_{\rm L}` the gradient for neutral
+      ! buoyancy (adiabatic for Schwarzschild, including composition for Ledoux).
+      ! MESA divides their difference by a dimensionless reduction factor
+      ! :math:`\Gamma_{\rm red}` (``Gamma_factor`` in the code). Its reciprocal
+      ! :math:`\eta` gives the fraction of the difference used to compute the
+      ! effective radiative gradient :math:`\nabla_{\rm rad,eff}` for MLT or TDC,
+      !
+      ! .. math::
+      !
+      !    \eta = \frac{1}{\Gamma_{\rm red}}, \qquad
+      !    \nabla_{\rm rad,eff} = \nabla_{\rm L}
+      !       + \eta\,(\nabla_{\rm rad}-\nabla_{\rm L}).
+      !
+      ! A factor of one leaves the radiative gradient unchanged. A factor of two
+      ! puts the effective gradient halfway between the radiative and neutral gradients.
+      ! TDC applies this change only if its first solve gives a positive convective velocity.
+
+      ! superad_reduction_use_turnover_limit
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! Limit how quickly enhanced transport builds or subsides when
+      ! ``use_superad_reduction = .true.``. Let :math:`\eta_{\rm inst}` be the fraction
+      ! requested by current conditions. With the limiter off, MESA uses this
+      ! fraction immediately. With the limiter on, MESA uses its mean over the
+      ! last local turnover. If :math:`\tau_{\rm conv}` is the turnover time and
+      ! :math:`u` measures elapsed time in turnovers, the applied fraction is
+      !
+      ! .. math::
+      !
+      !    du = \frac{dt}{\tau_{\rm conv}}, \qquad
+      !    \eta(u) = \int_{u-1}^{u} \eta_{\rm inst}(u')\,du'.
+      !
+      ! MESA integrates :math:`\eta_{\rm inst}` over up to 64 time intervals per face.
+      ! To limit memory use, it merges the adjacent pair with the smallest estimated
+      ! error when the history fills, preserving the integral over that pair.
+      ! A step spanning a full turnover uses its current target alone.
+      ! In TDC, turbulence can persist when the actual temperature gradient
+      ! :math:`\nabla_T = d\ln T/d\ln P` falls below :math:`\nabla_{\rm L}`.
+      ! The current target is then one. An earlier enhancement can still bring
+      ! the effective gradient closer to neutral until it leaves the average.
+      !
+      ! MESA evaluates the turnover time at the start of the step. At faces
+      ! with a positive MLT or TDC velocity, it uses
+      ! ``scale_height/max(mlt_vc,1d-10)`` in seconds, with velocity in cm/s.
+      ! The limiter requires ``calculate_Brunt_B = .true.`` so that faces with
+      ! zero initial convective velocity can use the buoyancy time
+      ! :math:`1/\sqrt{|N^2|}`, where :math:`N^2` is the squared Brunt frequency.
+      !
+      ! Photos preserve the history across restarts. A saved model or a model
+      ! in which the limiter was off starts with a full turnover at its current :math:`\eta`.
+
+      ! superad_reduction_max_logT
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! During evolution, apply reduction only where the cell starts the
+      ! timestep below this value of :math:`\log_{10}(T/\mathrm{K})`. At or above the cutoff
+      ! use :math:`\eta = 1`, including when the turnover limiter is off.
+
       ! superad_reduction_Gamma_limit
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! Threshold in ``Lrad/Ledd`` for the Eddington contribution.
+
       ! superad_reduction_Gamma_limit_scale
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! Scale factor for the Eddington contribution. Set to zero to disable it.
+
       ! superad_reduction_Gamma_inv_scale
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! Scale factor for the density inversion contribution. Set to zero to disable it.
+      ! This contribution activates above ``Lrad/Ledd = 4*(1-beta)/(4-3*beta)``,
+      ! with ``beta = 1 - Prad/Ptot``. Here ``Ptot`` includes turbulent pressure
+      ! when it is used in the thermodynamic gradients.
+
       ! superad_reduction_diff_grads_limit
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! Scale below which the reduction vanishes smoothly as ``gradT-gradL``
+      ! approaches zero.
+
       ! superad_reduction_limit
       ! ~~~~~~~~~~~~~~~~~~~~~~~
-
-      ! Implicit alternative to ``okay_to_reduce_gradT_excess``
+      ! Upper limit for the instantaneous ``Gamma_factor`` before turnover
+      ! averaging. A value <= 1 disables the cap.
 
       ! ::
 
       use_superad_reduction = .false.
+      superad_reduction_use_turnover_limit = .false.
+      superad_reduction_max_logT = 8d0
       superad_reduction_Gamma_limit = 0.5d0
       superad_reduction_Gamma_limit_scale = 5d0
       superad_reduction_Gamma_inv_scale = 5d0
       superad_reduction_diff_grads_limit = 1d-3
       superad_reduction_limit = -1d0
-
 
    ! overshooting
    ! ____________

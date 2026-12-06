@@ -54,12 +54,22 @@ Additional controls are available for TDC envelope remeshing:
 - ``TDC_hydro_nz_inner`` adds geometrically spaced zones near the inner boundary.
 - ``TDC_hydro_nz_T_gradient`` adds zones according to the variation in ``logT`` below ``TDC_hydro_T_anchor`` while retaining the mass-based mesh.
 
+Users can now set
+:ref:`superad_reduction_use_turnover_limit = .true. <reference/controls:superad_reduction_use_turnover_limit>`
+to limit how quickly superadiabatic reduction enhances convective transport. A passing wave
+can briefly push a layer toward its local Eddington limit or a density inversion.
+The limiter lets the enhancement build over a local convective turnover time,
+so a brief disturbance produces only part of the response to sustained driving.
+With either setting, the reduction applies below :math:`10^8\,\mathrm{K}` by
+default. Set :ref:`reference/controls:superad_reduction_max_logT` to change this cutoff.
+
 PGSTAR HR diagrams can now show labeled lines of constant stellar radius.
 Set ``show_HR_radius_lines = .true.`` in ``&pgstar`` to enable them (default
 ``.false.``). See :ref:`reference/pgstar:HR window` and
 `gh-1091 <https://github.com/MESAHub/mesa/pull/1091>`_.
 
 Additional ``pgstar`` plots to visualize residuals of equations:
+
 - Kippenhahn-style diagram (with mass on the y-axis and model number on the x-axis) colored by ``safe_log10(maxval(abs(s%equ(1:neq, k))))``, which is the logarithm of the absolute value of the biggest residual at cell ``k`` for the *accepted* iteration of MESA's Newton-Raphson solver. The y-axis can be mass, logR, or tau.
 - Time evolution of the maximum residual across mesh points for each structure equation (ignores chemical composition equations). See ``Kipp_residuals_*`` and ``Max_eq_resid_*`` in ``pgstar.defaults``
 
@@ -72,6 +82,10 @@ conserving total angular momentum. See
 
 Bug Fixes
 ---------
+
+The density inversion term in superadiabatic reduction now uses
+``superad_reduction_Gamma_inv_scale``. Previously it used the scale for
+the Eddington term, ``superad_reduction_Gamma_limit_scale``.
 
 When ``add_double_points_to_pulse_data`` is enabled, the composition
 gradient used to place double points (see
