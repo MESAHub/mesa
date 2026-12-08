@@ -228,6 +228,7 @@ contains
 
       subroutine get_PT_surf2(P_surf, T_surf, ierr)
          use atm_support, only: get_atm_PT
+         use eos_lib, only: Radiation_Pressure
          real(dp), intent(out) :: P_surf, T_surf
          integer, intent(out) :: ierr
          real(dp) :: &
@@ -235,6 +236,12 @@ contains
             lnP_surf, dlnP_dL, dlnP_dlnR, dlnP_dlnM, dlnP_dlnkap
          logical, parameter :: skip_partials = .true.
          ierr = 0
+         if (s%use_zero_Pgas_outer_BC .and. .not. s%use_compression_outer_BC) then
+            ! Match the zero gas pressure boundary used by the momentum equation.
+            T_surf = exp(s%lnT(1))
+            P_surf = Radiation_Pressure(T_surf)
+            return
+         end if
          call set_phot_info(s)  ! sets s% Teff
          Teff = s%Teff
          call get_atm_PT( &  ! this uses s% opacity(1)
