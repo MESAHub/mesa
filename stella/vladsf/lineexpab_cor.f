@@ -4,7 +4,7 @@
       PARAMETER(MAXIONM1=(6-1))
       PARAMETER(NSBINTVL=3*10)
       PARAMETER(lindim=300000)
-      datapi/3.141592653589793d+00/,fourpi/12.5637061d+00/
+      datapi/3.141592653589793d+00/
       databc/1.380626d-16/,h/6.626205d-27/,hev/4.1357d-15/
       datac/2.997925d+10/,elecxsec/6.6524d-25/
       dataevtoerg/1.6022d-12/,a/7.56464d-15/
