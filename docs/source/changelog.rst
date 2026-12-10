@@ -83,6 +83,9 @@ conserving total angular momentum. See
 Bug Fixes
 ---------
 
+Fixes to finite difference stencils in constructing rotational mixing
+coefficients. This leads to smoother, less noisy rotational mixing profiles.
+
 The density inversion term in superadiabatic reduction now uses
 ``superad_reduction_Gamma_inv_scale``. Previously it used the scale for
 the Eddington term, ``superad_reduction_Gamma_limit_scale``.
