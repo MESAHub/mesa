@@ -74,7 +74,7 @@
    ! A .mod file has no saved eps_grav or previous thermal state, even
    ! with energy_eqn_option = 'dedt'. Zero is a static assumption.
    ! The LNA thermal perturbation is retained.
-   gyre_data_schema = 130
+   gyre_data_schema = 131
    gyre_write_tdc_lna_background = .true.
    calculate_Brunt_N2 = .true.
    add_center_point_to_pulse_data = .true.

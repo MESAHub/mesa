@@ -106,7 +106,7 @@
    star_LNA_convection_treatment = 'perturbed'
 
    ! TDC background for the GYRE export immediately before the Star LNA kick.
-   gyre_data_schema = 130
+   gyre_data_schema = 131
    gyre_write_tdc_lna_background = .true.
 
    ! Pulsation diagnostics

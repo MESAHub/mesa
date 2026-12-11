@@ -81,7 +81,7 @@ background used for the saved modes in ``LNA``. An export failure stops
 the calculation before the kick. This hook covers the scheduled analysis,
 not the startup analysis selected by a negative ``star_LNA_model_number``.
 
-The GYRE file uses schema 130 with the TDC background columns. It keeps
+The GYRE file uses schema 131 with the TDC background columns. It keeps
 the envelope surface, with no artificial center or atmosphere extension.
 Its innermost point is the stored face ``r(nz)``, not the excised boundary
 ``R_center``. The MESA profile header records ``R_center``; check their
@@ -91,11 +91,10 @@ export does not require
 These named files are replaced when a new run reaches the scheduled kick;
 retain them together with that run's ``LNA`` directory and inlist.
 
-Schema 130 has 48 columns, including the EOS response derivatives,
+Schema 131 has 48 columns, including the EOS response derivatives,
 scale-height pressure exponent and ``harmonic_dissipation_length_beta``.
 A compatible GYRE reader reconstructs the harmonic mixing length when
-``beta > 0``. Older 38-column profiles retain the fixed-coefficient
-closure in GYRE.
+``beta > 0``.
 
 Timestep Resolution
 ===================

@@ -63,7 +63,7 @@ not a calibrated period or growth-rate regression. Loading the supplied
 RGB model does not guarantee a steady TDC background.
 Check ``star_LNA_tdc_face_audit.data`` before interpreting growth rates.
 
-``gyre.data`` uses experimental schema 130. A compatible GYRE reader is
+``gyre.data`` uses experimental schema 131. A compatible GYRE reader is
 required. For this single snapshot the driver sets ``dt = 0`` only during
 export, then restores it. The exporter writes zero background
 ``eps_grav`` without changing the stored heating or the LNA thermal
@@ -79,7 +79,7 @@ make that estimate.
 MESA surface. Setting it true appends a ``T(tau)`` atmosphere, by default
 to optical depth ``1d-3``. It does not change the star LNA domain or its
 atmospheric boundary condition. The appended points have zero convective
-flux and velocity; the extra schema-130 thermodynamic fields, including
+flux and velocity; the extra schema-131 thermodynamic fields, including
 ``Cp_face`` and ``Hp_face``, are also left at zero. They are not an
 extension of the TDC solution.
 

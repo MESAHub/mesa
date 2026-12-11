@@ -37,7 +37,7 @@ module pulse_gyre
 
   integer, parameter :: gyre_schema_101_ncols = 18
   integer, parameter :: gyre_schema_120_ncols = 19
-  integer, parameter :: gyre_schema_130_ncols = 48
+  integer, parameter :: gyre_schema_131_ncols = 48
 
   integer, parameter :: i_tdc_l_conv0 = 20
   integer, parameter :: i_tdc_a0 = 21
@@ -125,14 +125,14 @@ contains
        return
     end if
 
-    if (s%gyre_data_schema == 130 .and. .not. s%gyre_write_tdc_lna_background) then
-       write(*,*) 'gyre_data_schema = 130 requires gyre_write_tdc_lna_background'
+    if (s%gyre_data_schema == 131 .and. .not. s%gyre_write_tdc_lna_background) then
+       write(*,*) 'gyre_data_schema = 131 requires gyre_write_tdc_lna_background'
        ierr = -1
        return
     end if
     if (s%gyre_write_tdc_lna_background) then
-       if (s%gyre_data_schema /= 130) then
-          write(*,*) 'gyre_write_tdc_lna_background requires gyre_data_schema = 130'
+       if (s%gyre_data_schema /= 131) then
+          write(*,*) 'gyre_write_tdc_lna_background requires gyre_data_schema = 131'
           ierr = -1
           return
        end if
@@ -233,9 +233,9 @@ contains
        eps_grav => point_data(18,:)
        Omega_rot => point_data(19,:)
 
-    case(130)
+    case(131)
 
-       allocate(point_data(gyre_schema_130_ncols,nn))
+       allocate(point_data(gyre_schema_131_ncols,nn))
 
        r => point_data(1,:)
        m => point_data(2,:)
@@ -508,7 +508,7 @@ contains
 
       integer, intent(in) :: j
 
-      if (SIZE(point_data, 1) < gyre_schema_130_ncols) return
+      if (SIZE(point_data, 1) < gyre_schema_131_ncols) return
 
       point_data(i_tdc_l_conv0:,j) = 0d0
       if (.not. s%gyre_write_tdc_lna_background) return
@@ -557,7 +557,7 @@ contains
       point_data(i_tdc_gradL_face,j) = s%gradL(k)
       point_data(i_tdc_gradT_face,j) = s%gradT(k)
 
-      if (s%gyre_data_schema == 130) then
+      if (s%gyre_data_schema == 131) then
          ! Independent EOS partials use the same face interpolation as their values.
          point_data(i_tdc_dlnCp_dlnT,j) = &
             eval_face(s%dq, s%d_eos_dlnT(i_Cp,:), k, k_a, k_b)/Cp_face
@@ -639,7 +639,7 @@ contains
     end if
 
     select case(s%gyre_data_schema)
-    case(101,120,130)
+    case(101,120,131)
     case default
        write(*,*) 'invalid gyre_data_schema'
        ierr = -1
@@ -658,8 +658,13 @@ contains
 
     nn = SIZE(point_data, 2)
 
-    write(iounit, 100) nn, global_data, s%gyre_data_schema
+    if (s%gyre_data_schema == 131) then
+       write(iounit, 105) nn, global_data, s%gyre_data_schema, merge(1, 0, s%TDC_use_dynamical_gradL)
+    else
+       write(iounit, 100) nn, global_data, s%gyre_data_schema
+    end if
 100 format(I6, 3(1X,1PE26.16), 1X, I6)
+105 format(I6, 3(1X,1PE26.16), 1X, I6, 1X, I1)
 
     do j = 1, nn
        write(iounit, 110) j, point_data(:,j)

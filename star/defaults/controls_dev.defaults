@@ -400,8 +400,9 @@
       ! gyre_write_tdc_lna_background
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
       ! If true, append TDC background quantities to GYRE pulse data using
-      ! experimental schema 130. Requires gyre_data_schema = 130,
+      ! experimental schema 131. Requires gyre_data_schema = 131,
       ! MLT_option = 'TDC', and a GYRE reader that supports this schema.
+      ! The GYRE text header ends with TDC_use_dynamical_gradL (0 or 1).
       !
       ! Additional columns:
       ! L_conv0, A0_tdc, D_conv_h, Hp_face, alpha_MLT_face, Cp_face,
@@ -413,8 +414,6 @@
       ! Columns 39 to 48 give the ln T and ln rho derivatives of ln Cp,
       ! grada, ln chiT and ln chiRho at fixed composition, the pressure
       ! exponent of the selected scale height, and harmonic_dissipation_length_beta.
-      ! Older 38-column profiles omit these quantities and retain the
-      ! fixed-coefficient closure in GYRE.
       !
       ! With dt <= 0, export eps_grav = 0 as a static background assumption.
       ! A .mod file does not store eps_grav or the previous thermal state.
