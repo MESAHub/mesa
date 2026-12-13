@@ -89,9 +89,8 @@ contains
       call star_ptr(id, s, ierr)
       if (ierr /= 0) return
 
-      if (s% star_LNA_flag .and. s% star_LNA_set_initial_velocity .and. &
-            s% model_number == s% star_LNA_model_number) then
-         ! The driver calls Star LNA and applies the kick after extras_start_step.
+      if (s% star_LNA_flag .and. s% model_number == s% star_LNA_model_number) then
+         ! Export the background before Star LNA and the optional velocity kick.
          call star_set_vars(id, 0d0, ierr)
          if (ierr /= 0) return
          call star_write_profile_info(id, 'profile_pre_kick.data', ierr)

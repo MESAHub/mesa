@@ -400,9 +400,10 @@
       ! gyre_write_tdc_lna_background
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
       ! If true, append TDC background quantities to GYRE pulse data using
-      ! experimental schema 131. Requires gyre_data_schema = 131,
+      ! experimental schema 133. Requires gyre_data_schema = 133,
       ! MLT_option = 'TDC', and a GYRE reader that supports this schema.
-      ! The GYRE text header ends with TDC_use_dynamical_gradL (0 or 1).
+      ! The GYRE text header ends with 1 when TDC_use_dynamical_gradL
+      ! is enabled and u_flag or v_flag is set, and 0 otherwise.
       !
       ! Additional columns:
       ! L_conv0, A0_tdc, D_conv_h, Hp_face, alpha_MLT_face, Cp_face,

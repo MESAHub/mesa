@@ -74,14 +74,13 @@ Pre-kick Export
 
 At ``star_LNA_model_number``, ``extras_start_step`` writes
 ``profile_pre_kick.data`` and ``profile_pre_kick.gyre.data`` in the run
-directory. The writes require ``star_LNA_flag`` and
-``star_LNA_set_initial_velocity``. They occur before the driver calls Star
-LNA and applies the velocity perturbation, so both files describe the
+directory. The writes require ``star_LNA_flag``. They occur before the driver
+calls Star LNA and applies any velocity perturbation, so both files describe the
 background used for the saved modes in ``LNA``. An export failure stops
 the calculation before the kick. This hook covers the scheduled analysis,
 not the startup analysis selected by a negative ``star_LNA_model_number``.
 
-The GYRE file uses schema 131 with the TDC background columns. It keeps
+The GYRE file uses schema 133 with the TDC background columns. It keeps
 the envelope surface, with no artificial center or atmosphere extension.
 Its innermost point is the stored face ``r(nz)``, not the excised boundary
 ``R_center``. The MESA profile header records ``R_center``; check their
@@ -91,8 +90,9 @@ export does not require
 These named files are replaced when a new run reaches the scheduled kick;
 retain them together with that run's ``LNA`` directory and inlist.
 
-Schema 131 has 48 columns, including the EOS response derivatives,
-scale-height pressure exponent and ``harmonic_dissipation_length_beta``.
+Schema 133 has 52 point values. It includes the TDC closure derivatives,
+the pressure-gradient ratio used for dynamical Ledoux normalization, and
+the thermal neutrino cooling rate and its temperature and density derivatives.
 A compatible GYRE reader reconstructs the harmonic mixing length when
 ``beta > 0``.
 

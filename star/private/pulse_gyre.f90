@@ -27,6 +27,8 @@ module pulse_gyre
   use eps_grav
   use pulse_utils
   use star_utils, only: get_rho_face_val, get_scale_height_face_val
+  use auto_diff, only: auto_diff_real_star_order1, assignment(=)
+  use turb_support, only: get_TDC_dynamical_gradL
   use eos_def, only: i_Cp, i_grad_ad, i_chiT, i_chiRho
 
   implicit none
@@ -37,7 +39,7 @@ module pulse_gyre
 
   integer, parameter :: gyre_schema_101_ncols = 18
   integer, parameter :: gyre_schema_120_ncols = 19
-  integer, parameter :: gyre_schema_131_ncols = 48
+  integer, parameter :: gyre_schema_133_ncols = 52
 
   integer, parameter :: i_tdc_l_conv0 = 20
   integer, parameter :: i_tdc_a0 = 21
@@ -68,6 +70,10 @@ module pulse_gyre
   integer, parameter :: i_tdc_dlnchiRho_dlnrho = 46
   integer, parameter :: i_tdc_hp_dlnP = 47
   integer, parameter :: i_tdc_harmonic_beta = 48
+  integer, parameter :: i_tdc_pressure_gradient_factor = 49
+  integer, parameter :: i_non_nuc_neu = 50
+  integer, parameter :: i_d_nonnucneu_dlnT = 51
+  integer, parameter :: i_d_nonnucneu_dlnd = 52
 
 contains
 
@@ -125,14 +131,14 @@ contains
        return
     end if
 
-    if (s%gyre_data_schema == 131 .and. .not. s%gyre_write_tdc_lna_background) then
-       write(*,*) 'gyre_data_schema = 131 requires gyre_write_tdc_lna_background'
+    if (s%gyre_data_schema == 133 .and. .not. s%gyre_write_tdc_lna_background) then
+       write(*,*) 'gyre_data_schema = 133 requires gyre_write_tdc_lna_background'
        ierr = -1
        return
     end if
     if (s%gyre_write_tdc_lna_background) then
-       if (s%gyre_data_schema /= 131) then
-          write(*,*) 'gyre_write_tdc_lna_background requires gyre_data_schema = 131'
+       if (s%gyre_data_schema /= 133) then
+          write(*,*) 'gyre_write_tdc_lna_background requires gyre_data_schema = 133'
           ierr = -1
           return
        end if
@@ -233,9 +239,9 @@ contains
        eps_grav => point_data(18,:)
        Omega_rot => point_data(19,:)
 
-    case(131)
+    case(133)
 
-       allocate(point_data(gyre_schema_131_ncols,nn))
+       allocate(point_data(gyre_schema_133_ncols,nn))
 
        r => point_data(1,:)
        m => point_data(2,:)
@@ -313,6 +319,7 @@ contains
        if (k == 1 .AND. .NOT. keep_surface_point) cycle env_loop
 
        call store_point_data_env(j, k, k_a(sg), k_b(sg))
+       if (ierr /= 0) return
        j = j + 1
 
        if (k == k_b(sg)+1) then
@@ -320,6 +327,7 @@ contains
           sg = sg + 1
 
           call store_point_data_env(j, k, k_a(sg), k_b(sg))
+          if (ierr /= 0) return
           j = j + 1
 
        end if
@@ -444,6 +452,12 @@ contains
       end if
 
       call store_tdc_lna_point_env(j, k, k_a, k_b)
+      if (ierr /= 0) return
+      if (s%gyre_data_schema == 133) then
+         point_data(i_non_nuc_neu,j) = eval_face(s%dq, s%non_nuc_neu, k, k_a, k_b)
+         point_data(i_d_nonnucneu_dlnT,j) = eval_face(s%dq, s%d_nonnucneu_dlnT, k, k_a, k_b)
+         point_data(i_d_nonnucneu_dlnd,j) = eval_face(s%dq, s%d_nonnucneu_dlnd, k, k_a, k_b)
+      end if
 
       return
 
@@ -498,6 +512,11 @@ contains
       end if
 
       call store_tdc_lna_point_defaults(j)
+      if (s%gyre_data_schema == 133) then
+         point_data(i_non_nuc_neu,j) = eval_center(s%rmid, s%non_nuc_neu, k_a, k_b)
+         point_data(i_d_nonnucneu_dlnT,j) = eval_center(s%rmid, s%d_nonnucneu_dlnT, k_a, k_b)
+         point_data(i_d_nonnucneu_dlnd,j) = eval_center(s%rmid, s%d_nonnucneu_dlnd, k_a, k_b)
+      end if
 
       return
 
@@ -508,7 +527,7 @@ contains
 
       integer, intent(in) :: j
 
-      if (SIZE(point_data, 1) < gyre_schema_131_ncols) return
+      if (SIZE(point_data, 1) < gyre_schema_133_ncols) return
 
       point_data(i_tdc_l_conv0:,j) = 0d0
       if (.not. s%gyre_write_tdc_lna_background) return
@@ -523,6 +542,7 @@ contains
       point_data(i_tdc_mlt_Pturb_factor,j) = s%mlt_Pturb_factor
       point_data(i_tdc_hp_dlnP,j) = 1d0
       point_data(i_tdc_harmonic_beta,j) = s%harmonic_dissipation_length_beta
+      point_data(i_tdc_pressure_gradient_factor,j) = 1d0
 
     end subroutine store_tdc_lna_point_defaults
 
@@ -539,6 +559,7 @@ contains
       real(dp) :: Y_face
       real(dp) :: denom
       real(dp) :: Hp_hse, Hp_alt
+      type(auto_diff_real_star_order1) :: unit_gradient, pressure_gradient_factor
 
       call store_tdc_lna_point_defaults(j)
 
@@ -546,7 +567,13 @@ contains
 
       Hp_face = get_scale_height_face_val(s, k)
       Cp_face = eval_face(s%dq, s%Cp, k, k_a, k_b)
-      Y_face = s%gradT(k) - s%gradL(k)
+      if (s%TDC_use_dynamical_gradL) then
+         unit_gradient = 1d0
+         call get_TDC_dynamical_gradL(s, k, unit_gradient, pressure_gradient_factor, ierr)
+         if (ierr /= 0) return
+         point_data(i_tdc_pressure_gradient_factor,j) = pressure_gradient_factor%val
+      end if
+      Y_face = s%gradT(k) - point_data(i_tdc_pressure_gradient_factor,j)*s%gradL(k)
 
       ! GYRE constructs Lambda from alpha_MLT, Hp and the harmonic beta.
       point_data(i_tdc_hp_face,j) = Hp_face
@@ -557,7 +584,7 @@ contains
       point_data(i_tdc_gradL_face,j) = s%gradL(k)
       point_data(i_tdc_gradT_face,j) = s%gradT(k)
 
-      if (s%gyre_data_schema == 131) then
+      if (s%gyre_data_schema == 133) then
          ! Independent EOS partials use the same face interpolation as their values.
          point_data(i_tdc_dlnCp_dlnT,j) = &
             eval_face(s%dq, s%d_eos_dlnT(i_Cp,:), k, k_a, k_b)/Cp_face
@@ -593,7 +620,7 @@ contains
       if (s%mlt_Pturb_factor > 0d0) &
          point_data(i_tdc_mlt_Pturb0,j) = &
             s%mlt_Pturb_factor*get_rho_face_val(s,k)*s%mlt_vc(k)*s%mlt_vc(k)/3d0
-      ! Infer D from F_conv = rho*T*Cp*D*(gradT - gradL)/Hp.
+      ! Infer D from F_conv = rho*T*Cp*D*Y_face/Hp.
       denom = 4d0*pi*r(j)*r(j)*rho(j)*T(j)*Cp_face*Y_face
       if (denom > 0d0 .and. s%L_conv(k) > 0d0) &
          point_data(i_tdc_d_conv_h,j) = s%L_conv(k)*Hp_face/denom
@@ -639,7 +666,7 @@ contains
     end if
 
     select case(s%gyre_data_schema)
-    case(101,120,131)
+    case(101,120,133)
     case default
        write(*,*) 'invalid gyre_data_schema'
        ierr = -1
@@ -658,8 +685,9 @@ contains
 
     nn = SIZE(point_data, 2)
 
-    if (s%gyre_data_schema == 131) then
-       write(iounit, 105) nn, global_data, s%gyre_data_schema, merge(1, 0, s%TDC_use_dynamical_gradL)
+    if (s%gyre_data_schema == 133) then
+       write(iounit, 105) nn, global_data, s%gyre_data_schema, &
+          merge(1, 0, s%TDC_use_dynamical_gradL .and. (s%u_flag .or. s%v_flag))
     else
        write(iounit, 100) nn, global_data, s%gyre_data_schema
     end if
