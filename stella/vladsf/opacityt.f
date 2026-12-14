@@ -46,7 +46,7 @@
       saveptrdlnfreq,ptrgff,ptrfreqm3,ptrsigma
       saveinit,lopinit
       savedlnfreq,wave,hfreq3c2,freqm3
-      parameter(twopi=2.d0*pi,fourpi=2.d0*pi)
+      parameter(twopi=2.d0*pi)
       parameter(epsT=1.d-3)
       parameter(c=Cs,h=twopi*hPlanc,evtoerg=ERGEV,bc=Boltzk,elecxsec=CTOMP/Avogar,a=CARAD,stefbltz=CSIGM)
       datahmass/1.67352d-24/
