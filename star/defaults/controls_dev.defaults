@@ -294,8 +294,10 @@
       !
       ! star_LNA_solver
       ! ~~~~~~~~~~~~~~~
-      ! Eigensolver. Only 'dense' is supported, using LAPACK DGGEV after
-      ! elimination of algebraic variables.
+      ! Both options solve the dense generalized eigenproblem after elimination
+      ! of algebraic variables. 'dense' uses LAPACK DGGEV (default).
+      ! 'dggev3' uses the blocked LAPACK DGGEV3 driver. Threading depends on
+      ! the linked BLAS and LAPACK libraries.
       !
       ! star_LNA_include_tdc
       ! ~~~~~~~~~~~~~~~~~~~~

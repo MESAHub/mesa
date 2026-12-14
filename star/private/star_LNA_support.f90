@@ -38,7 +38,7 @@
          turbulent_energy_inertia_for_star_LNA, turbulent_viscous_heating_for_star_LNA, &
          Uq_cell_for_star_LNA, Uq_face_for_star_LNA
       use const_def, only: &
-         clight, convective_mixing, crad, dp, ln10, Msun, pi, Rsun, secyer, semiconvective_mixing, sqrt_2_div_3
+         clight, convective_mixing, crad, dp, i8, ln10, Msun, pi, Rsun, secyer, semiconvective_mixing, sqrt_2_div_3
       use eos_lib, only: Radiation_Pressure
       use math_lib, only: pow2, pow4
       use auto_diff
@@ -344,11 +344,13 @@
             end if
          end if
 
-         if (trim(s% star_LNA_solver) /= 'dense') then
-            write(*,'(a)') 'star_LNA_solver must be ''dense''.'
+         select case (trim(s% star_LNA_solver))
+         case ('dense', 'dggev3')
+         case default
+            write(*,'(a)') 'star_LNA_solver must be ''dense'' or ''dggev3''.'
             ierr = -1
             return
-         end if
+         end select
 
          select case (trim(s% star_LNA_convection_treatment))
          case ('perturbed', 'frozen', 'frozen_flux', 'mlt_static')
@@ -1802,13 +1804,12 @@
          type(star_LNA_matrix), intent(in) :: mtx
          integer, intent(out) :: ierr
          type(star_LNA_matrix) :: scaled_mtx
-         integer :: info, lwork, ndyn, nalg
+         integer :: ndyn, nalg
          integer, allocatable :: dyn_idx(:), alg_idx(:)
          real(dp) :: time_scale
          real(dp), allocatable :: Ared(:,:), Bred(:,:), alg_from_dyn(:,:), &
-            Awork(:,:), Bwork(:,:), alphar(:), alphai(:), beta(:), &
-            vl(:,:), vr_red(:,:), vr_full(:,:), work(:), full_col_scale(:), &
-            reduced_col_scale(:)
+            alphar(:), alphai(:), beta(:), vr_red(:,:), vr_full(:,:), &
+            full_col_scale(:), reduced_col_scale(:)
 
          ierr = 0
          time_scale = s% dynamic_timescale
@@ -1830,8 +1831,7 @@
          write(*,'(a,i0,a,i0)') 'star_LNA: dynamic variables = ', &
             ndyn, ', algebraic variables eliminated = ', nalg
 
-         Bred = Bred/time_scale
-         call scale_star_LNA_reduced_matrices(Ared, Bred, reduced_col_scale, ierr)
+         call scale_star_LNA_reduced_matrices(ndyn, Ared, Bred, time_scale, reduced_col_scale, ierr)
          if (ierr /= 0) then
             call free_star_LNA_matrix(scaled_mtx)
             deallocate(full_col_scale)
@@ -1839,9 +1839,7 @@
             return
          end if
 
-         allocate( &
-            Awork(ndyn, ndyn), Bwork(ndyn, ndyn), alphar(ndyn), alphai(ndyn), &
-            beta(ndyn), vl(1, 1), vr_red(ndyn, ndyn), stat=ierr)
+         allocate(alphar(ndyn), alphai(ndyn), beta(ndyn), vr_red(ndyn, ndyn), stat=ierr)
          if (ierr /= 0) then
             call free_star_LNA_matrix(scaled_mtx)
             deallocate(full_col_scale, reduced_col_scale)
@@ -1849,25 +1847,10 @@
             return
          end if
 
-         lwork = max(1, 8*ndyn)
-         allocate(work(lwork), stat=ierr)
-         if (ierr /= 0) then
-            call free_star_LNA_matrix(scaled_mtx)
-            deallocate(Awork, Bwork, alphar, alphai, beta, vl, vr_red)
-            deallocate(full_col_scale, reduced_col_scale)
-            deallocate(Ared, Bred, alg_from_dyn, dyn_idx, alg_idx)
-            return
-         end if
-
-         Awork = Ared
-         Bwork = Bred
-         call DGGEV( &
-            'N', 'V', ndyn, Awork, ndyn, Bwork, ndyn, &
-            alphar, alphai, beta, vl, 1, vr_red, ndyn, work, lwork, info)
-         if (info /= 0) then
-            write(*,'(a,i0)') 'star_LNA: LAPACK/DGGEV failed with info = ', info
-            ierr = -1
-         end if
+         ! LAPACK overwrites the reduced matrices. Refinement uses the full matrices.
+         call solve_star_LNA_reduced_pencil( &
+            s% star_LNA_solver, ndyn, Ared, Bred, alphar, alphai, beta, vr_red, ierr)
+         deallocate(Ared, Bred)
 
          if (ierr == 0) then
             alphar = alphar/time_scale
@@ -1883,11 +1866,62 @@
          end if
 
          call free_star_LNA_matrix(scaled_mtx)
-         deallocate(Awork, Bwork, alphar, alphai, beta, vl, vr_red, work)
+         deallocate(alphar, alphai, beta, vr_red)
          deallocate(full_col_scale, reduced_col_scale)
-         deallocate(Ared, Bred, alg_from_dyn, dyn_idx, alg_idx)
+         deallocate(alg_from_dyn, dyn_idx, alg_idx)
          if (allocated(vr_full)) deallocate(vr_full)
       end subroutine solve_dense_star_LNA
+
+
+      subroutine solve_star_LNA_reduced_pencil(solver, n, A, B, alphar, alphai, beta, vr, ierr)
+         character(len=*), intent(in) :: solver
+         integer, intent(in) :: n
+         real(dp), intent(inout) :: A(n,n), B(n,n)
+         real(dp), intent(out) :: alphar(n), alphai(n), beta(n), vr(n,n)
+         integer, intent(out) :: ierr
+         integer :: info, lwork
+         integer(i8) :: time0, time1, clock_rate
+         real(dp) :: vl(1,1), query(1)
+         real(dp), allocatable :: work(:)
+         character(len=6) :: driver
+
+         ! Retain the original DGGEV workspace and arithmetic for existing inlists.
+         lwork = max(1, 8*n)
+         select case (solver)
+         case ('dense')
+            driver = 'DGGEV'
+         case ('dggev3')
+            driver = 'DGGEV3'
+            ! Ask the linked LAPACK for the workspace needed by the blocked algorithm.
+            call DGGEV3('N', 'V', n, A, n, B, n, alphar, alphai, beta, vl, 1, vr, n, query, -1, info)
+            if (info /= 0) then
+               write(*,'(a,i0)') 'star_LNA: LAPACK/DGGEV3 workspace query failed with info = ', info
+               ierr = -1
+               return
+            end if
+            lwork = max(lwork, ceiling(query(1)))
+         case default
+            ierr = -1
+            return
+         end select
+
+         allocate(work(lwork), stat=ierr)
+         if (ierr /= 0) return
+         call system_clock(time0, clock_rate)
+         if (solver == 'dggev3') then
+            call DGGEV3('N', 'V', n, A, n, B, n, alphar, alphai, beta, vl, 1, vr, n, work, lwork, info)
+         else
+            call DGGEV('N', 'V', n, A, n, B, n, alphar, alphai, beta, vl, 1, vr, n, work, lwork, info)
+         end if
+         call system_clock(time1)
+         if (info /= 0) then
+            write(*,'(3a,i0)') 'star_LNA: LAPACK/', trim(driver), ' failed with info = ', info
+            ierr = -1
+         else if (clock_rate > 0) then
+            write(*,'(3a,i0,a,f0.4,a)') 'star_LNA: LAPACK/', trim(driver), ' n = ', n, &
+               ' wall time = ', real(time1 - time0, dp)/clock_rate, ' s'
+         end if
+      end subroutine solve_star_LNA_reduced_pencil
 
 
       subroutine finish_dense_star_LNA_solution( &
@@ -1971,21 +2005,24 @@
       end subroutine scale_star_LNA_matrix_for_solver
 
 
-      subroutine scale_star_LNA_reduced_matrices(A, B, col_scale, ierr)
-         real(dp), intent(inout) :: A(:,:), B(:,:)
+      subroutine scale_star_LNA_reduced_matrices(n, A, B, time_scale, col_scale, ierr)
+         integer, intent(in) :: n
+         real(dp), intent(inout) :: A(n,n), B(n,n)
+         real(dp), intent(in) :: time_scale
          real(dp), allocatable, intent(out) :: col_scale(:)
          integer, intent(out) :: ierr
          integer :: i, iteration, j
          real(dp) :: matrix_norm, scale
 
          ierr = 0
-         allocate(col_scale(size(A, 2)), stat=ierr)
+         allocate(col_scale(n), stat=ierr)
          if (ierr /= 0) return
          col_scale = 1d0
 
+         B = B/time_scale
          ! Alternate row and column scaling because elimination changes both norms.
          do iteration = 1, 8
-            do i = 1, size(A, 1)
+            do i = 1, n
                matrix_norm = max(maxval(abs(A(i, :))), maxval(abs(B(i, :))))
                if (matrix_norm > tiny(1d0)) then
                   scale = 1d0/matrix_norm
@@ -1994,7 +2031,7 @@
                end if
             end do
 
-            do j = 1, size(A, 2)
+            do j = 1, n
                matrix_norm = max(maxval(abs(A(:, j))), maxval(abs(B(:, j))))
                if (matrix_norm > tiny(1d0)) then
                   scale = 1d0/matrix_norm
@@ -3855,8 +3892,8 @@
          end if
          write(io,'(a,1x,1pe24.16)') 'max_abs_rsp2_flux_row_resid', diag
          write(io,'(a)') '# full matrices are scaled before algebraic elimination'
-         write(io,'(a)') &
-            '# reduced matrices are scaled by the dynamical timescale and by row and column norms before DGGEV'
+         write(io,'(a)') '# reduced matrices are scaled by the dynamical timescale and by row and column norms'
+         write(io,'(a,1x,a)') '# star_LNA_solver', trim(s% star_LNA_solver)
          write(io,'(a)') '# eigenvalues still solve the original A*x = sigma*B*x problem'
          close(io)
 
