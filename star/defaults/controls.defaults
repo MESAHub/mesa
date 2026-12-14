@@ -690,6 +690,13 @@
       ! use the value 120
       ! TDC data and thermal neutrino cooling derivatives use 133, which
       ! requires gyre_write_tdc_lna_background and a compatible GYRE reader.
+      ! Schema 133 GYRE files end with a ``# MESA_T_TAU_V1`` comment.
+      ! For a model ending at the T(tau) surface, it records the opacity
+      ! treatment and two groups of five values, first for pressure and then
+      ! for temperature. Each group contains the surface value in cgs units
+      ! and its logarithmic derivatives with respect to L, R, M and the
+      ! outermost cell opacity. The last derivative vanishes for iterated
+      ! and varying opacity. Unsupported surfaces are marked ``unavailable``.
 
       ! ::
 

@@ -644,6 +644,48 @@ contains
   end subroutine get_gyre_data
 
 
+  subroutine get_gyre_T_tau_response(s, r_outer, opacity, response, ierr)
+    use hydro_vars, only: get_surf_PT
+    use const_def, only: crad
+    use math_lib, only: pow4
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+
+    type(star_info), pointer :: s
+    real(dp), intent(in) :: r_outer
+    character(*), intent(out) :: opacity
+    real(dp), intent(out) :: response(5,2)
+    integer, intent(out) :: ierr
+    real(dp) :: lnP, lnT, dlnP_dL, dlnT_dL
+
+    ierr = 0
+    opacity = 'unavailable'
+    response = 0d0
+    if (r_outer /= s% r(1) .or. s% atm_option /= 'T_tau') return
+    if (s% use_other_surface_PT .or. s% do_starspots .or. s% RSP_flag) return
+    if (s% use_fixed_Psurf_outer_BC .or. s% use_zero_Pgas_outer_BC .or. s% use_RSP_L_eqn_outer_BC) return
+
+    ! Use the atmosphere partials used by Star LNA, before its offsets from the
+    ! surface face to the cell center. The columns describe P and T respectively.
+    call get_surf_PT(s, .false., .true., .true., &
+         lnT, dlnT_dL, response(3,2), response(4,2), response(5,2), &
+         lnP, dlnP_dL, response(3,1), response(4,1), response(5,1), ierr)
+    if (ierr /= 0) return
+
+    response(1,:) = [exp(lnP), exp(lnT)]
+    ! Convert the luminosity derivatives to logarithmic derivatives as for R, M and opacity.
+    response(2,:) = s% L(1)*[dlnP_dL, dlnT_dL]
+    if (.not. all(ieee_is_finite(response))) then
+       write(*,'(a)') 'Nonfinite T_tau surface data in GYRE export'
+       ierr = -1
+       return
+    end if
+    if (s% use_momentum_outer_BC .and. s% floor_momentum_outer_BC_at_Prad) then
+       if (response(1,1) < crad*pow4(response(1,2))/3d0) return
+    end if
+    opacity = s% atm_T_tau_opacity
+  end subroutine get_gyre_T_tau_response
+
+
   subroutine write_gyre_data (id, filename, global_data, point_data, ierr)
 
     integer, intent(in)      :: id
@@ -656,6 +698,8 @@ contains
     integer                  :: iounit
     integer                  :: nn
     integer                  :: j
+    character(len=16)        :: opacity
+    real(dp)                 :: response(5,2)
 
     ! Write GYRE data to file
 
@@ -673,6 +717,16 @@ contains
        return
     end select
 
+    nn = SIZE(point_data, 2)
+    if (s%gyre_data_schema == 133) then
+       if (nn < 1) then
+          ierr = -1
+          return
+       end if
+       call get_gyre_T_tau_response(s, point_data(1,nn), opacity, response, ierr)
+       if (ierr /= 0) return
+    end if
+
     ! Open the file
 
     open(newunit=iounit, file=TRIM(filename), status='REPLACE', iostat=ierr)
@@ -682,8 +736,6 @@ contains
     end if
 
     ! Write the data
-
-    nn = SIZE(point_data, 2)
 
     if (s%gyre_data_schema == 133) then
        write(iounit, 105) nn, global_data, s%gyre_data_schema, &
@@ -698,6 +750,11 @@ contains
        write(iounit, 110) j, point_data(:,j)
 110    format(I6, 99(1X,1PE26.16))
     end do
+
+    ! Keep the six header fields and 52 point values readable by existing tools.
+    if (s%gyre_data_schema == 133) then
+       write(iounit,'(a,10(1x,es26.16e3))',iostat=ierr) '# MESA_T_TAU_V1 '//trim(opacity), response
+    end if
 
     ! Close the file
 
