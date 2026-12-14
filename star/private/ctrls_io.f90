@@ -379,6 +379,7 @@
     steps_before_use_TDC, use_P_d_1_div_rho_form_of_work, compare_TDC_to_MLT, &
     use_TDC_Y_face_seeded_newton, &
     hydro_matrix_solver, &
+    check_hydro_matrix_residual, check_hydro_matrix_residual_tolerance, &
     steps_before_remesh_for_TDC_pulsations, remesh_for_TDC_pulsations_log_core_zoning, &
     velocity_logT_lower_bound, &
     max_dt_yrs_for_velocity_logT_lower_bound, velocity_tau_lower_bound, velocity_q_upper_bound, &
@@ -2164,6 +2165,8 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  s% compare_TDC_to_MLT = compare_TDC_to_MLT
  s% use_TDC_Y_face_seeded_newton = use_TDC_Y_face_seeded_newton
  s% hydro_matrix_solver = hydro_matrix_solver
+ s% check_hydro_matrix_residual = check_hydro_matrix_residual
+ s% check_hydro_matrix_residual_tolerance = check_hydro_matrix_residual_tolerance
  s% TDC_hydro_use_mass_interp_face_values = TDC_hydro_use_mass_interp_face_values
  s% TDC_hydro_nz = TDC_hydro_nz
  s% TDC_hydro_nz_outer = TDC_hydro_nz_outer
@@ -3909,6 +3912,8 @@ solver_test_partials_sink_name = s% solver_test_partials_sink_name
  compare_TDC_to_MLT = s% compare_TDC_to_MLT
  use_TDC_Y_face_seeded_newton = s% use_TDC_Y_face_seeded_newton
  hydro_matrix_solver = s% hydro_matrix_solver
+ check_hydro_matrix_residual = s% check_hydro_matrix_residual
+ check_hydro_matrix_residual_tolerance = s% check_hydro_matrix_residual_tolerance
  TDC_hydro_use_mass_interp_face_values = s% TDC_hydro_use_mass_interp_face_values
  TDC_hydro_nz = s% TDC_hydro_nz
  TDC_hydro_nz_outer = s% TDC_hydro_nz_outer

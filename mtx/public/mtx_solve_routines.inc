@@ -9,8 +9,8 @@
          real(dp), parameter :: one=1.0_dp, zero=0.0_dp
          integer :: i, j, jp, jj
          real(dp) :: tmp, da, ajjj
+         info = 0
          do j = 1, m
-            info = 0
             jp = j - 1 + maxloc(abs(a(j:lda,j)),dim=1)
             ipiv( j ) = jp
             if( a( jp, j )/=zero ) then
@@ -55,8 +55,8 @@
          integer, parameter :: m=4, lda=4
          integer :: i, j, jp, jj
          real(dp) :: tmp, da
+         info = 0
          do j = 1, m
-            info = 0
             jp = j - 1 + maxloc(abs(a(j:lda,j)),dim=1)
             ipiv( j ) = jp
             if( a( jp, j )/=zero ) then
@@ -99,8 +99,8 @@
          integer, parameter :: m=5, lda=5
          integer :: i, j, jp, jj
          real(dp) :: tmp, da
+         info = 0
          do j = 1, m
-            info = 0
             jp = j - 1 + maxloc(abs(a(j:lda,j)),dim=1)
             ipiv( j ) = jp
             if( a( jp, j )/=zero ) then

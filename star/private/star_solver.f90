@@ -27,6 +27,7 @@
       use mtx_lib, only: block_multiply_xa
       use utils_lib, only: is_bad
       use solver_support
+      use star_partitioned_lu, only: partitioned_lu_solve
 
       implicit none
 
@@ -72,6 +73,22 @@
          include 'formats'
 
          ierr = 0
+         select case (s% hydro_matrix_solver)
+         case ('bcyclic', 'banded', 'spike')
+         case default
+            write(*, '(a,a)') 'bad value for hydro_matrix_solver: ', trim(s% hydro_matrix_solver)
+            convergence_failure = .true.
+            ierr = -1
+            return
+         end select
+         if (s% check_hydro_matrix_residual) then
+            if (is_bad(s% check_hydro_matrix_residual_tolerance) .or. s% check_hydro_matrix_residual_tolerance <= 0d0) then
+               write(*, '(a)') 'check_hydro_matrix_residual_tolerance must be finite and positive'
+               convergence_failure = .true.
+               ierr = -1
+               return
+            end if
+         end if
 
          neqns = nvar*s% nz
          ldAF = 3*nvar
@@ -138,7 +155,7 @@
          integer :: nz, iter, max_tries, tiny_corr_cnt, i, &
             force_iter_value, iter_for_resid_tol2, iter_for_resid_tol3, &
             max_corr_k, max_corr_j, max_resid_k, max_resid_j, &
-            band_kl, band_ku, band_ldab, band_diag
+            band_kl, band_ku, band_ldab, band_diag, matrix_ierr
          integer(i8) :: time0
          character (len=strlen) :: err_msg
          logical :: first_try, dbg_msg, passed_tol_tests, &
@@ -356,8 +373,8 @@
                         s% num_solver_iterations
 
                if (report_rsp2_flux) call save_rsp2_flux_state
-               if (.not. solve_equ()) then  ! either singular or horribly ill-conditioned
-                  write(err_msg, '(a, i5, 3x, a)') 'info', ierr, 'bad_matrix'
+               if (.not. solve_equ(matrix_ierr)) then  ! either singular or horribly ill-conditioned
+                  write(err_msg, '(a, i5, 3x, a)') 'info', matrix_ierr, 'bad_matrix'
                   call oops(err_msg)
                   exit iter_loop
                end if
@@ -1029,15 +1046,19 @@
          end subroutine apply_coeff
 
 
-         logical function solve_equ()
+         logical function solve_equ(ierr)
             use star_utils, only: start_time, update_time
-            use rsp_def, only: NV, MAX_NZN
-            integer ::  i, ierr
+            integer, intent(out) :: ierr
+            integer :: i
+            logical :: used_spike
             real(dp) :: total_time
+            character(len=32) :: method
 
             include 'formats'
             ierr = 0
             solve_equ = .true.
+            used_spike = .false.
+            method = s% hydro_matrix_solver
 
             if (s% doing_timing) then
                call start_time(s, time0, total_time)
@@ -1065,10 +1086,14 @@
                if (ierr == 0) call solve_bcyclic_mtx(ierr)
             case ('banded')
                call solve_banded_mtx(ierr)
-            case default
-               write(*,*) 'bad value for hydro_matrix_solver: ' // &
-                  trim(s% hydro_matrix_solver)
-               ierr = -1
+            case ('spike')
+               call partitioned_lu_solve(nvar, nz, lblk, dblk, ublk, B, soln, ierr, &
+                  energy_row=s% i_dlnE_dt, used_partitioning=used_spike)
+               if (ierr > 0) then
+                  used_spike = .false.
+                  call solve_banded_mtx(ierr)
+                  method = 'banded (zero pivot fallback)'
+               end if
             end select
 
             if (s% use_DGESVX_in_bcyclic) then
@@ -1081,6 +1106,8 @@
                !$OMP END PARALLEL DO SIMD
             end if
 
+            if (s% check_hydro_matrix_residual .and. ierr == 0) call check_matrix_residual(method, used_spike, ierr)
+
             if (s% doing_timing) then
                call update_time(s, time0, total_time, s% time_solver_matrix)
             end if
@@ -1090,6 +1117,80 @@
             end if
 
          end function solve_equ
+
+
+         subroutine check_matrix_residual(method, used_spike, ierr)
+            character(len=*), intent(in) :: method
+            logical, intent(in) :: used_spike
+            integer, intent(out) :: ierr
+            real(dp) :: backward_error
+
+            ierr = 0
+            call report_matrix_residual(method, backward_error)
+            if (backward_error <= s% check_hydro_matrix_residual_tolerance) return
+
+            write(*, '(a,es12.4)') 'Hydro matrix residual exceeds tolerance ', s% check_hydro_matrix_residual_tolerance
+            if (.not. used_spike) return
+
+            write(*, '(a)') 'Retrying the hydro matrix solve with whole-matrix banded LU.'
+            call solve_banded_mtx(ierr)
+            if (ierr /= 0) return
+            call report_matrix_residual('banded (residual fallback)', backward_error)
+            if (backward_error <= s% check_hydro_matrix_residual_tolerance) return
+            write(*, '(a,es12.4)') 'Banded correction also exceeds residual tolerance ', s% check_hydro_matrix_residual_tolerance
+            ierr = -1
+         end subroutine check_matrix_residual
+
+
+         subroutine report_matrix_residual(method, backward_error)
+            use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+            character(len=*), intent(in) :: method
+            real(dp), intent(out) :: backward_error
+            real(dp) :: residual(nvar), scale(nvar), row_error
+            integer :: k, j, worst_zone, worst_row
+
+            if (.not. all(ieee_is_finite(soln))) then
+               backward_error = huge(1d0)
+               write(*, '(3a,2(a,i0))') 'Hydro matrix residual ', trim(method), ' nonfinite correction', &
+                  ' model ', s% model_number, ' iteration ', iter
+               return
+            end if
+
+            backward_error = 0d0
+            worst_zone = 1
+            worst_row = 1
+            do k = 1, nz
+               ! equ still holds the equations at which J was assembled.
+               residual = -equ(:,k) - matmul(dblk(:,:,k), soln(:,k))
+               scale = abs(equ(:,k)) + matmul(abs(dblk(:,:,k)), abs(soln(:,k)))
+               if (k > 1) then
+                  residual = residual - matmul(lblk(:,:,k), soln(:,k-1))
+                  scale = scale + matmul(abs(lblk(:,:,k)), abs(soln(:,k-1)))
+               end if
+               if (k < nz) then
+                  residual = residual - matmul(ublk(:,:,k), soln(:,k+1))
+                  scale = scale + matmul(abs(ublk(:,:,k)), abs(soln(:,k+1)))
+               end if
+
+               do j = 1, nvar
+                  if (is_bad(residual(j)) .or. is_bad(scale(j))) then
+                     row_error = huge(1d0)
+                  else if (scale(j) > 0d0) then
+                     row_error = abs(residual(j))/scale(j)
+                  else if (residual(j) /= 0d0) then
+                     row_error = huge(1d0)
+                  else
+                     row_error = 0d0
+                  end if
+                  if (row_error <= backward_error) cycle
+                  backward_error = row_error
+                  worst_zone = k
+                  worst_row = j
+               end do
+            end do
+            write(*, '(a,a,a,es12.4,4(a,i0))') 'Hydro matrix residual ', trim(method), ' max row-wise error ', &
+               backward_error, ' model ', s% model_number, ' iteration ', iter, ' zone ', worst_zone, ' row ', worst_row
+         end subroutine report_matrix_residual
 
 
          subroutine factor_bcyclic_mtx(ierr)
@@ -1118,9 +1219,13 @@
 
             ierr = 0
             if (.not. associated(band)) then
-               write(*,*) 'band storage is not allocated for hydro_matrix_solver=banded'
-               ierr = -1
-               return
+               if (int(band_ldab,i8)*neq > huge(neq)) then
+                  ierr = -1
+                  return
+               end if
+               allocate(band1(1:band_ldab*neq), stat=ierr)
+               if (ierr /= 0) return
+               band(1:band_ldab,1:neq) => band1(1:band_ldab*neq)
             end if
 
             band(1:band_ldab,1:neq) = 0d0

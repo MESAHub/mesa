@@ -71,7 +71,8 @@
          if (s% use_DGESVX_in_bcyclic .and. s% report_min_rcond_from_DGESXV) &
             min_rcond_from_DGESVX = 1d99
 
-         allocate(factored(nz))
+         allocate(factored(nz), stat=ierr)
+         if (ierr /= 0) return
          do k=1,nz
             factored(k) = 0
          end do
@@ -113,6 +114,7 @@
             end if
             do nlevel = 1, size(s% bcyclic_odd_storage)
                s% bcyclic_odd_storage(nlevel)% ul_size = 0
+               nullify(s% bcyclic_odd_storage(nlevel)% umat1, s% bcyclic_odd_storage(nlevel)% lmat1)
             end do
          end if
 
@@ -223,30 +225,30 @@
          real(dp), pointer, dimension(:,:) :: lnext, unext, lprev, uprev
          real(dp), pointer, dimension(:) :: mat1
          integer :: i, j, shift, min_sz, new_sz, shift1, shift2, nvar2, &
-            ns, op_err, nmin, kcount, k
+            ns, op_err, nmin, kcount, k, first_failed_block
          real(dp), pointer, dimension(:) :: row_scale_factors, col_scale_factors
          character (len=1) :: equed
 
          include 'formats'
 
          ierr = 0
+         first_failed_block = huge(0)
          nvar2 = nvar*nvar
          nmin = 1
          kcount = 1+(nblk-nmin)/2
          min_sz = nvar2*kcount
          if (s% bcyclic_odd_storage(nlevel)% ul_size < min_sz) then
-            if (s% bcyclic_odd_storage(nlevel)% ul_size > 0) &
-               deallocate( &
-                  s% bcyclic_odd_storage(nlevel)% umat1, &
-                  s% bcyclic_odd_storage(nlevel)% lmat1)
+            if (associated(s% bcyclic_odd_storage(nlevel)% umat1)) deallocate(s% bcyclic_odd_storage(nlevel)% umat1)
+            if (associated(s% bcyclic_odd_storage(nlevel)% lmat1)) deallocate(s% bcyclic_odd_storage(nlevel)% lmat1)
             new_sz = min_sz*1.1d0 + 100
-            s% bcyclic_odd_storage(nlevel)% ul_size = new_sz
+            s% bcyclic_odd_storage(nlevel)% ul_size = 0
             allocate (s% bcyclic_odd_storage(nlevel)% umat1(new_sz), &
                       s% bcyclic_odd_storage(nlevel)% lmat1(new_sz), stat=ierr)
             if (ierr /= 0) then
                write(*,*) 'allocation error in cycle_onestep'
                return
             end if
+            s% bcyclic_odd_storage(nlevel)% ul_size = new_sz
          end if
 
 !call cali_begin_phase('co.loop1')
@@ -292,9 +294,7 @@
                min_rcond_from_DGESVX, k_min_rcond_from_DGESVX, rpgfac, &
                op_err)
             equed1(k:k) = equed(1:1)
-            if (op_err /= 0) then
-               ierr = op_err
-            end if
+            if (op_err /= 0) call record_block_error(k, op_err, first_failed_block, ierr)
 
          end do
 !$OMP END PARALLEL DO
@@ -326,7 +326,7 @@
             call dense_solve(s, k, nvar, dmat, dmatF, ipivot, lmat, &
                row_scale_factors, col_scale_factors, equed, op_err)
             if (op_err /= 0) then
-               ierr = op_err
+               call record_block_error(k, op_err, first_failed_block, ierr)
                cycle
             end if
 
@@ -342,7 +342,7 @@
             call dense_solve(s, k, nvar, dmat, dmatF, ipivot, umat, &
                row_scale_factors, col_scale_factors, equed, op_err)
             if (op_err /= 0) then
-               ierr = op_err
+               call record_block_error(k, op_err, first_failed_block, ierr)
                cycle
             end if
 
@@ -447,7 +447,7 @@
          character (len=nz) :: equed1
          integer, intent(out) :: ierr
 
-         integer :: k, ns, op_err, nmin, kcount, shift, shift1, shift2, nvar2
+         integer :: k, ns, op_err, nmin, kcount, shift, shift1, shift2, nvar2, first_failed_block
          integer, pointer :: ipivot(:)
          real(dp), pointer, dimension(:,:) :: dmatF, dmat, umat, lmat
          real(dp), pointer, dimension(:) :: X, Xprev, Xnext
@@ -457,6 +457,7 @@
          include 'formats'
 
          ierr = 0
+         first_failed_block = huge(0)
          nvar2 = nvar*nvar
          ! compute dblk[-1]*brhs for even indices and store in brhs(even)
          nmin = 2
@@ -478,7 +479,7 @@
             call dense_solve1(s, k, nvar, X, dmat, dmatF, ipivot, .true., &
                row_scale_factors, col_scale_factors, equed, op_err)
             if (op_err /= 0) then
-               ierr = op_err
+               call record_block_error(k, op_err, first_failed_block, ierr)
                cycle
             end if
 
@@ -532,6 +533,20 @@
          end if
 
       end subroutine cycle_rhs
+
+
+      subroutine record_block_error(k, op_err, first_failed_block, ierr)
+         integer, intent(in) :: k, op_err
+         integer, intent(inout) :: first_failed_block, ierr
+
+         ! Keep the status of the earliest failed block in mesh order.
+         !$omp critical (bcyclic_block_error)
+         if (k < first_failed_block) then
+            first_failed_block = k
+            ierr = op_err
+         end if
+         !$omp end critical (bcyclic_block_error)
+      end subroutine record_block_error
 
 
       ! computes even index solution from the computed (at previous,higher level)
@@ -808,10 +823,8 @@
          integer :: nlevel
          nlevel = size(s% bcyclic_odd_storage)
          do while (nlevel > 0)
-            if (s% bcyclic_odd_storage(nlevel)% ul_size > 0) then
-               deallocate(s% bcyclic_odd_storage(nlevel)% umat1)
-               deallocate(s% bcyclic_odd_storage(nlevel)% lmat1)
-            end if
+            if (associated(s% bcyclic_odd_storage(nlevel)% umat1)) deallocate(s% bcyclic_odd_storage(nlevel)% umat1)
+            if (associated(s% bcyclic_odd_storage(nlevel)% lmat1)) deallocate(s% bcyclic_odd_storage(nlevel)% lmat1)
             nlevel = nlevel-1
          end do
          deallocate(s% bcyclic_odd_storage)

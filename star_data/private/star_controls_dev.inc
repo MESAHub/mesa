@@ -2,6 +2,8 @@
          logical :: compare_TDC_to_MLT
          logical :: use_TDC_Y_face_seeded_newton
          character(32) :: hydro_matrix_solver
+         logical :: check_hydro_matrix_residual
+         real(dp) :: check_hydro_matrix_residual_tolerance
 
          logical :: solver_use_T_reference
          real(dp) :: solver_max_T_correction_factor

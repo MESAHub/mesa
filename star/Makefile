@@ -146,6 +146,7 @@ SRCS := \
    private/solve_omega_mix.f90 \
    private/solver_support.f90 \
    private/star_bcyclic.f90 \
+   private/star_partitioned_lu.f90 \
    private/star_history_def.f90 \
    private/star_job_ctrls_io.f90 \
    private/star_private_def.f90 \

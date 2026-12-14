@@ -26,12 +26,45 @@
 
       ! Hydro matrix solver options
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~
-      ! Hydro matrix solver: 'bcyclic' uses block cyclic reduction;
-      ! 'banded' uses LAPACK DGBTRF/DGBTRS, as in RSP.
+      ! ``hydro_matrix_solver`` selects the linear solver for the stellar
+      ! Newton equations. ``'bcyclic'`` uses block cyclic reduction
+      ! (`Hirshman et al. 2010 <https://ui.adsabs.harvard.edu/abs/2010JCoPh.229.6392H/abstract>`_).
+      ! ``'banded'`` factors the full band matrix with LAPACK
+      ! `DGBTRF <https://netlib.org/lapack/explore-html/da/d87/dgbtrf_8f_source.html>`_
+      ! and solves it with
+      ! `DGBTRS <https://netlib.org/lapack/explore-html/d1/dd7/group__gbtrs_ga21ed607226c9690cadc991f15435fa74.html>`_.
+      !
+      ! ``'spike'`` divides the mesh by zone count and uses pivoted banded
+      ! LU in each partition. The number of partitions is the OpenMP thread
+      ! count, limited by the thread limit and the number of mesh zones.
+      ! A single partition uses a banded solve with no separator system.
+      ! Two partitions share one separator block, solved with dense pivoted LU.
+      ! With more than two partitions, SPIKE uses block cyclic reduction on
+      ! the reduced separator system, with dense pivoted LU as a fallback.
+      ! If a partition or the dense separator solve encounters a zero pivot,
+      ! SPIKE retries with banded LU on the full matrix.
+      !
+      ! For the SPIKE algorithm, see
+      ! `Polizzi and Sameh (2006) <https://ui.adsabs.harvard.edu/abs/10.1016/j.parco.2005.07.005>`_
+      ! and `Spring, Polizzi, and Sameh (2018) <https://ui.adsabs.harvard.edu/abs/arXiv%3A1811.03559>`_.
       !
       ! ::
 
       hydro_matrix_solver = 'bcyclic'
+
+      ! ``check_hydro_matrix_residual`` reports the largest relative backward
+      ! error of the linear solve. For each equation it divides ``|b - J*dx|``
+      ! by ``|b| + |J|*|dx|``.
+      !
+      ! If a partitioned SPIKE solve exceeds
+      ! ``check_hydro_matrix_residual_tolerance``, MESA retries with banded LU
+      ! on the full matrix and rejects the correction if the retry also
+      ! exceeds the tolerance. BCYCLIC and banded LU report the error.
+      !
+      ! ::
+
+      check_hydro_matrix_residual = .false.
+      check_hydro_matrix_residual_tolerance = 1d-8
 
       ! RSP2 parameters
       ! ~~~~~~~~~~~~~~~
