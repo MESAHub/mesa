@@ -60,6 +60,21 @@ includes perturbations to convective flux, turbulent pressure, eddy viscosity,
 and turbulent energy. ``star_LNA_stop_after_run = .false.`` continues into the
 nonlinear calculation after the modes are written.
 
+The default ``star_LNA_solver = 'dense'`` computes all right eigenvectors.
+To try the alternative, set ``star_LNA_solver = 'inverse_iteration'`` in
+``inlist_pulses``. This computes the full spectrum with DGGEV and recovers
+candidate eigenvectors in parallel on the original banded equations. It
+checks candidates in frequency order and requests more if a mode fails
+the selection criteria. If the inverse iteration cannot separate two roots
+or fails to converge, the calculation stops before the kick.
+
+To compare solvers, use separate runs from the same saved model with
+``star_LNA_stop_after_run = .true.``. Check that the pre-kick profiles
+agree, then compare the periods, growth rates and residuals in
+``LNA/star_LNA_period_growth.data`` by mode. The terminal reports wall
+times for elimination, DGGEV, inverse iteration when enabled, and the
+total solve including output. The OpenMP loop covers eigenvector recovery.
+
 The supplied inlist sets ``harmonic_dissipation_length_beta = 0``, giving
 ``Lambda = mixing_length_alpha*Hp``. For a positive value ``beta``, the
 mixing and dissipation length is

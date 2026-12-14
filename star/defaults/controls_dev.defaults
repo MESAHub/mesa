@@ -180,9 +180,9 @@
       ! star_LNA_num_modes
       ! ~~~~~~~~~~~~~~~~~~
       ! Maximum number of selected positive frequency modes to write.
-      ! The solver eliminates algebraic variables, computes all eigenvalues
-      ! and eigenvectors, then applies the frequency, growth and residual limits.
-      ! Reducing this value does not reduce the matrix size.
+      ! Both solvers compute all eigenvalues after eliminating algebraic
+      ! variables. This limit controls how many modes are accepted. With
+      ! 'inverse_iteration' it also limits the number of vectors per batch.
       !
       ! star_LNA_min_mode_frequency_uHz
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -294,8 +294,13 @@
       !
       ! star_LNA_solver
       ! ~~~~~~~~~~~~~~~
-      ! Eigensolver. Only 'dense' is supported, using LAPACK DGGEV after
-      ! elimination of algebraic variables.
+      ! 'dense' (default) uses LAPACK DGGEV for all eigenvalues and right
+      ! eigenvectors of the reduced equations.
+      !
+      ! 'inverse_iteration' uses DGGEV for eigenvalues only. It recovers
+      ! candidate eigenvectors by shifted inverse iteration on the full
+      ! banded equations. OpenMP parallelizes independent candidates.
+      ! Both options apply the same residual checks and mode selection.
       !
       ! star_LNA_include_tdc
       ! ~~~~~~~~~~~~~~~~~~~~
