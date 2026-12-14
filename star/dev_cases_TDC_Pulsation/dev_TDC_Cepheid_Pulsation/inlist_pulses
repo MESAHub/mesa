@@ -70,10 +70,10 @@
    star_LNA_stop_after_run = .false.
    star_LNA_T_inner = 0d0 ! inner envelope temperature in K; <= 0 uses the complete model
    star_LNA_num_modes = 15
-   star_LNA_solver = 'dense'
+   star_LNA_solver = 'inverse_iteration'
 
-   ! Heuristics used to build the selected mode list. The dense solve still
-   ! computes all roots, which remain available in star_LNA_raw_modes.data.
+   ! Both solvers compute the full spectrum. Before mode selection,
+   ! star_LNA_raw_modes.data records all finite positive frequencies.
    star_LNA_min_mode_frequency_uHz = 2.314814814814815d-3 ! 5000-day maximum period
    star_LNA_min_first_mode_eta = -3d0 ! minimum logKE per cycle for the first mode
    star_LNA_min_mode_eta = -5d0 ! minimum logKE per cycle for later modes

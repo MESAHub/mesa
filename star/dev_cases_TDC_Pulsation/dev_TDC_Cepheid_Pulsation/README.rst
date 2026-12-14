@@ -60,13 +60,15 @@ includes perturbations to convective flux, turbulent pressure, eddy viscosity,
 and turbulent energy. ``star_LNA_stop_after_run = .false.`` continues into the
 nonlinear calculation after the modes are written.
 
-The default ``star_LNA_solver = 'dense'`` computes all right eigenvectors.
-To try the alternative, set ``star_LNA_solver = 'inverse_iteration'`` in
-``inlist_pulses``. This computes the full spectrum with DGGEV and recovers
-candidate eigenvectors in parallel on the original banded equations. It
-checks candidates in frequency order and requests more if a mode fails
-the selection criteria. If the inverse iteration cannot separate two roots
-or fails to converge, the calculation stops before the kick.
+With the default ``star_LNA_solver = 'inverse_iteration'``, Star LNA uses
+DGGEV to compute the full spectrum. It recovers candidate eigenvectors
+in parallel on the original banded equations, checks candidates in
+frequency order and requests more if a mode fails the selection criteria.
+If inverse iteration cannot separate two roots or fails to converge,
+the calculation stops before the kick.
+
+To have DGGEV compute all right eigenvectors of the reduced equations,
+set ``star_LNA_solver = 'dense'`` in ``inlist_pulses``.
 
 Both solvers measure the bandwidth of the algebraic block after partitioning
 the equations. Star LNA factors this block once with DGBSVX and uses OpenMP

@@ -294,12 +294,14 @@
       !
       ! star_LNA_solver
       ! ~~~~~~~~~~~~~~~
-      ! 'dense' (default) uses LAPACK DGGEV for all eigenvalues and right
+      ! 'inverse_iteration' (default) uses LAPACK DGGEV for all eigenvalues
+      ! of the reduced equations. It recovers candidate eigenvectors by
+      ! shifted inverse iteration on the full banded equations. OpenMP
+      ! parallelizes independent candidates.
+      !
+      ! Set 'dense' to have DGGEV compute all eigenvalues and right
       ! eigenvectors of the reduced equations.
       !
-      ! 'inverse_iteration' uses DGGEV for eigenvalues only. It recovers
-      ! candidate eigenvectors by shifted inverse iteration on the full
-      ! banded equations. OpenMP parallelizes independent candidates.
       ! Both options apply the same residual checks and mode selection.
       !
       ! star_LNA_include_tdc
@@ -389,7 +391,7 @@
     star_LNA_kick_fraction_1 = 1d0
     star_LNA_kick_fraction_2 = 0d0
     star_LNA_kick_fraction_3 = 0d0
-    star_LNA_solver = 'dense'
+    star_LNA_solver = 'inverse_iteration'
     star_LNA_include_tdc = .true.
     star_LNA_include_rsp2 = .true.
     star_LNA_perturb_convective_flux = .true.

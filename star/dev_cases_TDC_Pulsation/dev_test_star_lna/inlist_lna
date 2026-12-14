@@ -21,7 +21,7 @@
    star_LNA_model_number = -1
    star_LNA_stop_after_run = .true.
    star_LNA_set_initial_velocity = .false.
-   star_LNA_solver = 'dense'
+   star_LNA_solver = 'inverse_iteration'
    star_LNA_T_inner = 1d7 ! restrict the eigenproblem; keep the loaded model intact
    star_LNA_num_modes = 15
    star_LNA_min_mode_frequency_uHz = 1d-3
