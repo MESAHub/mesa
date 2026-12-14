@@ -60,14 +60,6 @@ includes perturbations to convective flux, turbulent pressure, eddy viscosity,
 and turbulent energy. ``star_LNA_stop_after_run = .false.`` continues into the
 nonlinear calculation after the modes are written.
 
-To compare the dense eigensolvers, set ``star_LNA_stop_after_run = .true.``
-in ``inlist_pulses`` and run the same starting model in separate directories.
-Use ``star_LNA_solver = 'dense'`` for LAPACK DGGEV and
-``star_LNA_solver = 'dggev3'`` for the blocked LAPACK DGGEV3 driver.
-Compare the LAPACK wall times in the terminal output and the periods, growth
-rates, and residuals in ``LNA/star_LNA_period_growth.data``. Match modes by
-frequency because the drivers can return the roots in different orders.
-
 The supplied inlist sets ``harmonic_dissipation_length_beta = 0``, giving
 ``Lambda = mixing_length_alpha*Hp``. For a positive value ``beta``, the
 mixing and dissipation length is
