@@ -435,9 +435,17 @@ contains
       delta(j) = eval_face(s%dq, s%chiT, k, k_a, k_b)/eval_face(s%dq, s%chiRho, k, k_a, k_b)
       nabla(j) = s%gradT(k)  ! Not quite right; gradT can be discontinuous
 
-      kap(j) = eval_face(s%dq, s%opacity, k, k_a, k_b)
-      kap_kap_T(j) = eval_face(s%dq, s%d_opacity_dlnT, k, k_a, k_b)
-      kap_kap_rho(j) = eval_face(s%dq, s%d_opacity_dlnd, k, k_a, k_b)
+      if (k == 1) then
+         ! Match the opacity and derivatives used by the MESA surface boundary.
+         ! Extrapolating through a steep opacity gradient can give negative kap.
+         kap(j) = s%opacity(1)
+         kap_kap_T(j) = s%d_opacity_dlnT(1)
+         kap_kap_rho(j) = s%d_opacity_dlnd(1)
+      else
+         kap(j) = eval_face(s%dq, s%opacity, k, k_a, k_b)
+         kap_kap_T(j) = eval_face(s%dq, s%d_opacity_dlnT, k, k_a, k_b)
+         kap_kap_rho(j) = eval_face(s%dq, s%d_opacity_dlnd, k, k_a, k_b)
+      end if
 
       eps_nuc(j) = eval_face(s%dq, s%eps_nuc, k, k_a, k_b)
       eps_eps_T(j) = eval_face(s%dq, s%d_epsnuc_dlnT, k, k_a, k_b)
