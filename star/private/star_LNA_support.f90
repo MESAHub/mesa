@@ -3258,13 +3258,13 @@
          integer, intent(out) :: ierr
          integer :: j, i_first, i_last, iteration, n, pivot, ldab
          integer, allocatable :: ipiv(:)
-         complex(dp), allocatable :: AB(:,:), rhs(:,:)
+         complex(dp), allocatable :: AB(:,:), rhs(:,:), correction(:,:)
          real(dp) :: change
          real(dp), parameter :: tol = sqrt(epsilon(1d0))
 
          n = size(A, 1)
          ldab = 2*kl + ku + 1
-         allocate(AB(ldab, n), ipiv(n), rhs(n, 1), stat=ierr)
+         allocate(AB(ldab, n), ipiv(n), rhs(n, 1), correction(n, 1), stat=ierr)
          if (ierr /= 0) return
 
          call factor_star_LNA_shift(A, B, kl, ku, shift, AB, ipiv, ierr)
@@ -3281,8 +3281,23 @@
                i_last = min(n, j + kl)
                rhs(i_first:i_last, 1) = rhs(i_first:i_last, 1) + B(i_first:i_last, j)*x(j)
             end do
+            correction(:, 1) = rhs(:, 1)
             call ZGBTRS('N', n, kl, ku, 1, AB, ldab, ipiv, rhs, n, ierr)
             if (ierr /= 0) return
+
+            ! A nearly singular shifted solve can lose enough accuracy to keep
+            ! the normalized direction from settling. Refine it once with the
+            ! same factors and the defect B*x - (A - shift*B)*rhs.
+            do j = 1, n
+               i_first = max(1, j - ku)
+               i_last = min(n, j + kl)
+               correction(i_first:i_last, 1) = correction(i_first:i_last, 1) - &
+                  (A(i_first:i_last, j) - shift*B(i_first:i_last, j))*rhs(j, 1)
+            end do
+            call ZGBTRS('N', n, kl, ku, 1, AB, ldab, ipiv, correction, n, ierr)
+            if (ierr /= 0) return
+            rhs(:, 1) = rhs(:, 1) + correction(:, 1)
+
             pivot = maxloc(abs(rhs(:, 1)), dim=1)
             if (abs(rhs(pivot, 1)) <= tiny(1d0) .or. is_bad(abs(rhs(pivot, 1)))) exit
             rhs(:, 1) = rhs(:, 1)/rhs(pivot, 1)
