@@ -2035,6 +2035,7 @@
          integer, intent(out) :: ndyn, nalg
          integer, intent(out) :: ierr
          integer :: info
+         logical :: banded
          character :: equed
          integer, allocatable :: ipiv(:), iwork(:)
          real(dp) :: rcond
@@ -2066,6 +2067,18 @@
             return
          end if
 
+         call solve_banded_star_LNA_algebraic( &
+            mtx%A, alg_idx, dyn_idx, alg_from_dyn, banded, ierr)
+         if (ierr /= 0) return
+         if (banded) then
+            call apply_star_LNA_algebraic_couplings( &
+               mtx%A, mtx%B, alg_idx, dyn_idx, alg_from_dyn, Ared, Bred)
+            return
+         end if
+
+         ! Rebuild both inputs from the original equations. LAPACK may have
+         ! equilibrated the band matrix and the right-hand sides in place.
+         write(*,'(a)') 'star_LNA: using dense algebraic elimination (DGESVX).'
          allocate( &
             Aaa(nalg, nalg), A_ad(nalg, ndyn), A_da(ndyn, nalg), B_da(ndyn, nalg), &
             Aaa_fact(nalg, nalg), row_scale(nalg), col_scale(nalg), &
@@ -2111,6 +2124,115 @@
             Aaa, Aaa_fact, A_ad, A_da, B_da, row_scale, col_scale, &
             ferr, berr, work, ipiv, iwork)
       end subroutine build_reduced_star_LNA_problem
+
+
+      subroutine solve_banded_star_LNA_algebraic(A, alg_idx, dyn_idx, X, solved, ierr)
+         use utils_lib, only: utils_OMP_GET_MAX_THREADS
+         real(dp), intent(in) :: A(:,:)
+         integer, intent(in) :: alg_idx(:), dyn_idx(:)
+         real(dp), contiguous, intent(out) :: X(:,:)
+         logical, intent(out) :: solved
+         integer, intent(out) :: ierr
+         integer :: n, nrhs, kl, ku, ldab, ldafb, i, j, info, nblocks, block, first, last
+         integer, allocatable :: ipiv(:), iwork(:,:), status(:)
+         real(dp), allocatable :: AB(:,:), AFB(:,:), rhs(:,:), row_scale(:), col_scale(:), &
+            ferr(:), berr(:), work(:,:)
+         real(dp) :: rcond
+         character :: equed
+
+         ierr = 0
+         solved = .false.
+         n = size(alg_idx)
+         nrhs = size(dyn_idx)
+
+         ! Measure the band after partitioning. Include every nonzero coefficient.
+         kl = 0
+         ku = 0
+         do j = 1, n
+            do i = 1, n
+               if (A(alg_idx(i), alg_idx(j)) == 0d0) cycle
+               kl = max(kl, i - j)
+               ku = max(ku, j - i)
+            end do
+         end do
+         ldab = kl + ku + 1
+         ldafb = ldab + kl  ! extra superdiagonals for fill from pivoting
+         if (ldafb >= n) return
+
+         nblocks = min(utils_OMP_GET_MAX_THREADS(), max(1, nrhs - 1))
+         allocate(AB(ldab, n), AFB(ldafb, n), rhs(n, nrhs), ipiv(n), &
+            row_scale(n), col_scale(n), ferr(nrhs), berr(nrhs), &
+            work(3*n, nblocks), iwork(n, nblocks), status(nblocks), stat=ierr)
+         if (ierr /= 0) return
+
+         AB = 0d0
+         do j = 1, n
+            do i = max(1, j - ku), min(n, j + kl)
+               AB(ku + 1 + i - j, j) = A(alg_idx(i), alg_idx(j))
+            end do
+         end do
+         rhs = A(alg_idx, dyn_idx)
+
+         ! Equilibrate and factor once. With one worker solve all columns here.
+         call DGBSVX('E', 'N', n, kl, ku, merge(nrhs, 1, nblocks == 1), &
+            AB, ldab, AFB, ldafb, ipiv, equed, row_scale, col_scale, rhs, n, X, n, &
+            rcond, ferr, berr, work(:, 1), iwork(:, 1), info)
+         if (info == 0 .and. nblocks > 1) then
+            ! FACT='F' reads the factors and scales. Each block owns its right-hand
+            ! sides, solutions, error estimates and refinement workspace.
+!$omp parallel do default(none) private(first, last, rcond) &
+!$omp shared(nblocks, n, nrhs, kl, ku, AB, ldab, AFB, ldafb, ipiv, equed, row_scale, col_scale, &
+!$omp        rhs, X, ferr, berr, work, iwork, status)
+            do block = 1, nblocks
+               first = 2 + (block - 1)*(nrhs - 1)/nblocks
+               last = 1 + block*(nrhs - 1)/nblocks
+               call DGBSVX('F', 'N', n, kl, ku, last - first + 1, &
+                  AB, ldab, AFB, ldafb, ipiv, equed, row_scale, col_scale, &
+                  rhs(:, first:last), n, X(:, first:last), n, rcond, &
+                  ferr(first:last), berr(first:last), work(:, block), iwork(:, block), status(block))
+            end do
+!$omp end parallel do
+            info = minval(status)
+            if (info == 0) info = maxval(status)
+         end if
+
+         if (info < 0) then
+            write(*,'(a,i0)') 'star_LNA: invalid LAPACK/DGBSVX argument ', -info
+            ierr = -1
+         else if (info > 0) then
+            write(*,'(a,i0)') 'star_LNA: singular or ill-conditioned banded algebraic block, DGBSVX info = ', info
+         else
+            solved = .true.
+            write(*,'(a,i0,a,i0)') 'star_LNA: DGBSVX algebraic lower bandwidth = ', kl, ', upper bandwidth = ', ku
+         end if
+      end subroutine solve_banded_star_LNA_algebraic
+
+
+      subroutine apply_star_LNA_algebraic_couplings(A, B, alg_idx, dyn_idx, X, Ared, Bred)
+         real(dp), intent(in) :: A(:,:), B(:,:), X(:,:)
+         integer, intent(in) :: alg_idx(:), dyn_idx(:)
+         real(dp), intent(inout) :: Ared(:,:), Bred(:,:)
+         real(dp) :: sum_A(size(dyn_idx)), sum_B(size(dyn_idx))
+         integer :: i, k, row, col
+
+         ! Only the couplings are sparse. Keep every column of X and sum in
+         ! algebraic index order so the thread count cannot change the order.
+!$omp parallel do default(none) private(k, row, col, sum_A, sum_B) &
+!$omp shared(A, B, alg_idx, dyn_idx, X, Ared, Bred)
+         do i = 1, size(dyn_idx)
+            row = dyn_idx(i)
+            sum_A = 0d0
+            sum_B = 0d0
+            do k = 1, size(alg_idx)
+               col = alg_idx(k)
+               if (A(row, col) /= 0d0) sum_A = sum_A + A(row, col)*X(k, :)
+               if (B(row, col) /= 0d0) sum_B = sum_B + B(row, col)*X(k, :)
+            end do
+            Ared(i, :) = Ared(i, :) - sum_A
+            Bred(i, :) = Bred(i, :) - sum_B
+         end do
+!$omp end parallel do
+      end subroutine apply_star_LNA_algebraic_couplings
 
 
       subroutine partition_star_LNA_indices( &

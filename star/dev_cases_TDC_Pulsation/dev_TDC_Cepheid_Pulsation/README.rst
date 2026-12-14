@@ -68,12 +68,18 @@ checks candidates in frequency order and requests more if a mode fails
 the selection criteria. If the inverse iteration cannot separate two roots
 or fails to converge, the calculation stops before the kick.
 
+Both solvers measure the bandwidth of the algebraic block after partitioning
+the equations. Star LNA factors this block once with DGBSVX and uses OpenMP
+to solve groups of right-hand sides and assemble the reduced matrices.
+It uses DGESVX if the band factors need as many rows as a dense matrix or
+if DGBSVX reports a singular or ill-conditioned block.
+
 To compare solvers, use separate runs from the same saved model with
 ``star_LNA_stop_after_run = .true.``. Check that the pre-kick profiles
 agree, then compare the periods, growth rates and residuals in
 ``LNA/star_LNA_period_growth.data`` by mode. The terminal reports wall
 times for elimination, DGGEV, inverse iteration when enabled, and the
-total solve including output. The OpenMP loop covers eigenvector recovery.
+total solve including output.
 
 The supplied inlist sets ``harmonic_dissipation_length_beta = 0``, giving
 ``Lambda = mixing_length_alpha*Hp``. For a positive value ``beta``, the
