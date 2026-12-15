@@ -44,12 +44,14 @@
 
       contains
 
-      subroutine set_rotation_mixing_info(s, ierr)
-         use star_utils, only: weighted_smoothing
+      subroutine set_rotation_mixing_info(s, ierr, skip_rotation)
+         use star_utils, only: get_local_mixing_types
 
          type (star_info), pointer :: s
          integer, intent(out) :: ierr
 
+         logical, optional, intent(out) :: skip_rotation(:)
+         logical :: skip_face(s% nz)
          real(dp) :: f_mu, q, D_ST_old, nu_ST_old
          ! the following are all defined at cell boundaries
          real(dp), dimension(:), pointer :: &  ! just copies of pointers
@@ -70,8 +72,10 @@
             N2, N2_mu
          real(dp), allocatable :: smooth_work(:,:), saved(:,:)
          logical, allocatable :: unstable(:,:)  ! (num_instabilities, nz)
+         integer, allocatable :: local_mixing_type(:)
+         logical :: do_DSI, do_SH, do_SSI, do_ES, do_GSF, do_ST
 
-         integer :: nz, k, k0, which, op_err
+         integer :: nz, k, k0, k_bottom, which, op_err
          real(dp) :: alfa, growth_limit, age_fraction, &
             D_omega_source, dgtau, angsml, angsmt, prev_out_q, prev_out_q_m1, prev_q, prev_q_m1
 
@@ -93,8 +97,30 @@
          s% omega_shear(1:nz) = 0
          s% D_omega(1:nz) = 0
 
+         skip_face = .false.
+         if (s% skip_rotation_in_convection_zones) then
+            allocate(local_mixing_type(nz))
+            call get_local_mixing_types(s, local_mixing_type)
+            skip_face = local_mixing_type == convective_mixing
+            ! Include faces inside the adopted convective boundaries after predictive mixing.
+            k_bottom = nz
+            do k = 1, s% num_conv_boundaries
+               if (s% top_conv_bdy(k)) then
+                  skip_face(s% conv_bdy_loc(k)+1:k_bottom) = .true.
+               else
+                  k_bottom = s% conv_bdy_loc(k)-1
+               end if
+            end do
+         end if
+         if (present(skip_rotation)) skip_rotation = skip_face
          if (all(s% omega(1:nz) == 0d0)) return
 
+         do_DSI = s% D_DSI_factor > 0 .or. s% am_nu_DSI_factor > 0
+         do_SH = s% D_SH_factor > 0 .or. s% am_nu_SH_factor > 0
+         do_SSI = s% D_SSI_factor > 0 .or. s% am_nu_SSI_factor > 0
+         do_ES = s% D_ES_factor > 0 .or. s% am_nu_ES_factor > 0
+         do_GSF = s% D_GSF_factor > 0 .or. s% am_nu_GSF_factor > 0
+         do_ST = s% D_ST_factor > 0 .or. s% am_nu_ST_factor > 0
          call setup(ierr)
          if (failed('setup for set_rotation_mixing_info', ierr)) return
 
@@ -111,82 +137,72 @@
 
                case (i_DSI)
 
-                  if (s% D_DSI_factor > 0 .or. s% am_nu_DSI_factor > 0) then
+                  if (do_DSI) then
                      call set_D_DSI(op_err)
                      if (failed('set_D_DSI', op_err)) then
                         ierr = -1; cycle
                      end if
-                     call smooth_for_rotation(s, s% D_DSI, s% smooth_D_DSI, smooth_work(1:nz,which))
-                     if (s% skip_rotation_in_convection_zones) &
-                        call zero_if_convective(nz, s% mixing_type, s% D_mix, s% D_DSI)
+                     call smooth_for_rotation(s, s% D_DSI, s% smooth_D_DSI, smooth_work(:,which), skip_face)
                      call zero_if_tiny(s,s% D_DSI)
                   end if
 
                case (i_SH)
 
-                  if (s% D_SH_factor > 0 .or. s% am_nu_SH_factor > 0) then
-                     call set_D_SH(op_err)
+                  if (do_SH) then
+                     call set_D_SH(smooth_work(:,which), op_err)
                      if (failed('set_D_SH', op_err)) then
                         ierr = -1; cycle
                      end if
-                     call smooth_for_rotation(s, s% D_SH, s% smooth_D_SH, smooth_work(1:nz,which))
-                     if (s% skip_rotation_in_convection_zones) &
-                        call zero_if_convective(nz, s% mixing_type, s% D_mix, s% D_SH)
+                     call smooth_for_rotation(s, s% D_SH, s% smooth_D_SH, smooth_work(:,which), skip_face)
                      call zero_if_tiny(s,s% D_SH)
                   end if
 
                case (i_SSI)
 
-                  if (s% D_SSI_factor > 0 .or. s% am_nu_SSI_factor > 0) then
+                  if (do_SSI) then
                      call set_D_SSI(op_err)
                      if (failed('set_D_SSI', op_err)) then
                         ierr = -1; cycle
                      end if
-                     call smooth_for_rotation(s, s% D_SSI, s% smooth_D_SSI, smooth_work(1:nz,which))
-                     if (s% skip_rotation_in_convection_zones) &
-                        call zero_if_convective(nz, s% mixing_type, s% D_mix, s% D_SSI)
+                     call smooth_for_rotation(s, s% D_SSI, s% smooth_D_SSI, smooth_work(:,which), skip_face)
                      call zero_if_tiny(s,s% D_SSI)
                   end if
 
                case (i_ES)
 
-                  if (s% D_ES_factor > 0 .or. s% am_nu_ES_factor > 0) then
+                  if (do_ES) then
                      call set_D_ES(op_err)
                      if (failed('set_D_ES', op_err)) then
                         ierr = -1; cycle
                      end if
-                     call smooth_for_rotation(s, s% D_ES, s% smooth_D_ES, smooth_work(1:nz,which))
-                     if (s% skip_rotation_in_convection_zones) &
-                        call zero_if_convective(nz, s% mixing_type, s% D_mix, s% D_ES)
+                     call smooth_for_rotation(s, s% D_ES, s% smooth_D_ES, smooth_work(:,which), skip_face)
                      call zero_if_tiny(s,s% D_ES)
                   end if
 
                case (i_GSF)
 
-                  if (s% D_GSF_factor > 0 .or. s% am_nu_GSF_factor > 0) then
+                  if (do_GSF) then
                      call set_D_GSF(op_err)
                      if (failed('set_D_GSF', op_err)) then
                         ierr = -1; cycle
                      end if
-                     call smooth_for_rotation(s, s% D_GSF, s% smooth_D_GSF, smooth_work(1:nz,which))
-                     if (s% skip_rotation_in_convection_zones) &
-                        call zero_if_convective(nz, s% mixing_type, s% D_mix, s% D_GSF)
+                     call smooth_for_rotation(s, s% D_GSF, s% smooth_D_GSF, smooth_work(:,which), skip_face)
                      call zero_if_tiny(s,s% D_GSF)
                   end if
 
                case (i_ST)
 
-                  if (s% D_ST_factor > 0 .or. s% am_nu_ST_factor > 0) then
+                  if (do_ST) then
 
                      call set_ST(s, &
                         rho, T, r, L, omega, Cp, abar, zbar, delta, grav, &
-                        N2, N2_mu, opacity, kap_cond, scale_height, op_err)
+                        N2, N2_mu, opacity, kap_cond, scale_height, skip_face, op_err)
                      if (failed('set_ST', op_err)) then
                         ierr = -1; cycle
                      end if
 
-                     call smooth_for_rotation(s, s% D_ST, s% smooth_D_ST, smooth_work(1:nz,which))
-                     call smooth_for_rotation(s, s% nu_ST, s% smooth_nu_ST, smooth_work(1:nz,which))
+                     call smooth_for_rotation(s, s% D_ST, s% smooth_D_ST, smooth_work(:,which), skip_face)
+                     call smooth_for_rotation(s, s% nu_ST, s% smooth_nu_ST, smooth_work(:,which), skip_face)
 
                      ! time smooth for ST only
                      if (s% prev_mesh_have_ST_start_info .and. .not. s% doing_relax &
@@ -198,6 +214,7 @@
                         prev_out_q = 0d0
                         prev_q = 1d0
                         do k=2, nz-1  ! ignore k=1 or nz edge case
+                           if (skip_face(k)) cycle
                            if (s% m(k) > s% mstar_old) cycle
                            do while (k0 < s% prev_mesh_nz)
                               if (s% m(k)/s% mstar_old > prev_q) exit
@@ -230,14 +247,6 @@
                            pow(pow2(pi4*rho(k)*omega(k)*q*r(k))*abs(omega(k))*s% nu_ST(k),0.25d0)
                      end do
 
-                     if (s% skip_rotation_in_convection_zones) &
-                        call zero_if_convective(nz, s% mixing_type, s% D_mix, s% D_ST)
-                     if (s% skip_rotation_in_convection_zones) &
-                        call zero_if_convective(nz, s% mixing_type, s% D_mix, s% nu_ST)
-                     if (s% skip_rotation_in_convection_zones) &
-                        call zero_if_convective(nz, s% mixing_type, s% D_mix, s% dynamo_B_r)
-                     if (s% skip_rotation_in_convection_zones) &
-                        call zero_if_convective(nz, s% mixing_type, s% D_mix, s% dynamo_B_phi)
                      call zero_if_tiny(s,s% D_ST)
                      call zero_if_tiny(s,s% nu_ST)
 
@@ -296,7 +305,7 @@
             end do
 
             if (s% smooth_D_omega > 0) then
-               call smooth_for_rotation(s, s% D_omega, s% smooth_D_omega, smooth_work(1:nz,1))
+               call smooth_for_rotation(s, s% D_omega, s% smooth_D_omega, smooth_work(:,1), skip_face)
                do k=1,nz
                   if (is_bad(s% D_omega(k))) then
                      write(*,2) 'after smooth_for_rotation s% D_omega(k)', k, s% D_omega(k)
@@ -603,7 +612,7 @@
             Ri_T(1) = 0; Ri_T(nz) = 0
             Ri_mu(1) = 0; Ri_mu(nz) = 0
             do i=1,nz
-               if (N2(i) < 0d0) then
+               if (skip_face(i) .or. (.not. s% skip_rotation_in_convection_zones .and. N2(i) < 0d0)) then
                   Ri(i) = 1d0  ! disable in convective region
                else
                   Ri(i) = Ri_T(i) + Ri_mu(i)
@@ -637,8 +646,14 @@
             end do
 
             ! velocities for ES and GSF
-            if (s% D_ES_factor > 0 .or. s% D_GSF_factor > 0) then
+            if (do_ES .or. do_GSF) then
                do i = 1, nz  ! Heger 2000, eqns 35 and 36
+                  ! The circulation velocities assume radiative heat transport.
+                  if (skip_face(i)) then
+                     ve0(i) = 0d0
+                     ve_mu(i) = 0d0
+                     cycle
+                  end if
                   ! the bracket_term blows up at center since r^2/L and r^2/m can both -> Inf
                   ! so bullet proof by including lower bounds
                   bracket_term = &
@@ -691,17 +706,18 @@
 
                end do
 
-               ! conductive opacities for ST
-               if (s% D_ST_factor > 0d0 .or. s% am_nu_factor > 0d0) then
-                  do i = 1, nz
-                     call kap_get_elect_cond_opacity( &
-                        s% kap_handle, zbar(i), log10(rho(i)), log10(T(i)),  &
-                        kap, dlnkap_dlnRho, dlnkap_dlnT, ierr)
-                     if (ierr /= 0) return
-                     kap_cond(i) = kap
-                  end do
-               end if
+            end if
 
+            ! conductive opacities for ST
+            if (do_ST) then
+               do i = 1, nz
+                  if (skip_face(i)) cycle
+                  call kap_get_elect_cond_opacity( &
+                     s% kap_handle, zbar(i), log10(rho(i)), log10(T(i)),  &
+                     kap, dlnkap_dlnRho, dlnkap_dlnT, ierr)
+                  if (ierr /= 0) return
+                  kap_cond(i) = kap
+               end do
             end if
 
          end subroutine setup
@@ -764,20 +780,18 @@
          end subroutine set_D_DSI
 
 
-         subroutine set_D_SH(ierr)  ! comment in Langer code says "DO NOT USE"
+         subroutine set_D_SH(R_SH, ierr)  ! comment in Langer code says "DO NOT USE"
+            real(dp), intent(out) :: R_SH(:)  ! Solberg-Hoiland discriminant (s^-2)
             integer, intent(out) :: ierr
             integer :: i, k, kbot, ktop
             real(dp) :: instability_height, height, D
             ierr = 0
 
             do i = 1, nz
-               D = grav(i)/rho(i)*(dRho_dr_ad(i)-dRho_dr(i))+dr2omega(i)/(r(i)*r(i)*r(i))
-               if (D < 0) then
-                  unstable(i_SH,i) = .true.
-                  s% D_SH(i) = D  ! save for later
-               else
-                  s% D_SH(i) = 0
-               end if
+               ! MLT already mixes material where buoyancy drives convection.
+               if (skip_face(i)) cycle
+               R_SH(i) = grav(i)/rho(i)*(dRho_dr_ad(i)-dRho_dr(i))+dr2omega(i)/(r(i)*r(i)*r(i))
+               unstable(i_SH,i) = R_SH(i) < 0
             end do
 
             kbot = nz
@@ -796,8 +810,7 @@
                   instability_height = r(ktop) - r(kbot)
                   do k = ktop, kbot
                      height = min(instability_height, scale_height(k))
-                     ! use the previously calculated value saved in D_SH
-                     D = pow2(height*s% D_SH(k)*r(k)/grav(k))/t_dyn(k)
+                     D = pow2(height*R_SH(k)*r(k)/grav(k))/t_dyn(k)
                      s% D_SH(k) = min(D, scale_height(k)*csound(k))
                   end do
                end if
@@ -819,6 +832,7 @@
 
             do i=1,nz
                unstable(i_SSI,i) = .false.
+               if (skip_face(i)) cycle
                ! thermal conductivity
                radcon = 4.D0*crad*clight*T(i)*T(i)*T(i)/(3.D0*opacity(i)*rho(i))  ! erg / (K cm sec)
                ! Prandtl-number according to Tassoul
@@ -827,7 +841,7 @@
                Ris_1(i) = 0.125D0*R_crit*Prandtl*Ri_T(i)
                if (Ris_1(i) <= Ri_crit) then
                   Ris_2(i) = Ri_mu(i)
-                  if (Ris_2(i) <= Ri_crit) unstable(i_SSI,i) = .true.
+                  unstable(i_SSI,i) = Ris_2(i) <= Ri_crit
                else
                   Ris_2(i) = 0
                end if
@@ -944,6 +958,9 @@
             ierr = 0
 
             do i = 1, nz
+               ! GSF acts only in layers stable against convection.
+               v_gsf(i) = 0d0
+               if (skip_face(i)) cycle
 
                ! heger 2000, eqn 42
                if(abs(Hj(i))>0d0) then
@@ -966,8 +983,6 @@
                if (v_diff > 0) then
                   unstable(i_GSF,i) = .true.
                   v_gsf(i) = v_diff
-               else
-                  v_gsf(i) = 0
                end if
 
                if (s% model_number == -3 .and. i == -1) then
@@ -1050,14 +1065,31 @@
       end subroutine set_rotation_mixing_info
 
 
-      subroutine smooth_for_rotation(s, v, width, work)
+      subroutine smooth_for_rotation(s, v, width, work, skip_face)
          use star_utils, only: weighted_smoothing
          type (star_info), pointer :: s
-         real(dp), dimension(:) :: v, work
-         integer :: width
-         logical, parameter :: preserve_sign = .false.
+         real(dp), intent(inout) :: v(:), work(:)
+         integer, intent(in) :: width
+         logical, intent(in) :: skip_face(:)
+         integer :: i, ktop, kbot
+
          if (width <= 0) return
-         call weighted_smoothing(v, s% nz, width, preserve_sign, work)
+         if (.not. s% skip_rotation_in_convection_zones) then
+            call weighted_smoothing(v, s% nz, width, .false., work)
+            return
+         end if
+
+         ! End each smoothing interval at the convective boundary.
+         ktop = 1
+         do i = 1, s% nz+1
+            if (i <= s% nz) then
+               if (.not. skip_face(i)) cycle
+            end if
+            kbot = i-1
+            if (kbot > ktop) call weighted_smoothing(v(ktop:kbot), kbot-ktop+1, &
+               width, .false., work(ktop:kbot))
+            ktop = i+1
+         end do
       end subroutine smooth_for_rotation
 
 
@@ -1090,10 +1122,10 @@
 
       subroutine set_ST(s, &
             rho, T, r, L, omega, Cp, abar, zbar, delta, grav, &
-            N2, N2_mu, opacity, kap_cond, scale_height, &
-            ierr)
+            N2, N2_mu, opacity, kap_cond, scale_height, skip_face, ierr)
          ! with modifications by S.-C. Yoon, July 2003
          type (star_info), pointer :: s
+         logical, intent(in) :: skip_face(:)
          real(dp), dimension(:) :: &  ! allocated temporary storage
             rho, T, r, L, omega, Cp, abar, zbar, delta, grav, &
             N2, N2_mu, opacity, kap_cond, scale_height
@@ -1129,6 +1161,7 @@
          xmags0 = 0; xmags1 = 0; xmagsm = 0
 
          do k = 2, nz-1
+            if (skip_face(k)) cycle
 
             xkap = 16d0*boltz_sigma*T(k)*T(k)*T(k)/ &
                (3d0*opacity(k)*rho(k)*rho(k)*Cp(k))  ! thermal diffusivity
@@ -1291,24 +1324,16 @@
 
          end do
 
-         s% D_ST(1) = s% D_ST(2)
-         s% D_ST(nz) = s% D_ST(nz-1)
-
-         s% nu_ST(1) = s% nu_ST(2)
-         s% nu_ST(nz) = s% nu_ST(nz-1)
+         if (.not. skip_face(1)) then
+            s% D_ST(1) = s% D_ST(2)
+            s% nu_ST(1) = s% nu_ST(2)
+         end if
+         if (.not. skip_face(nz)) then
+            s% D_ST(nz) = s% D_ST(nz-1)
+            s% nu_ST(nz) = s% nu_ST(nz-1)
+         end if
 
       end subroutine set_ST
-
-
-      subroutine zero_if_convective(nz, mixing_type, D_mix, dc)
-         integer, intent(in) :: nz
-         integer, dimension(:) :: mixing_type
-         real(dp), dimension(:) :: D_mix, dc
-         integer :: k
-         do k=1,nz
-            if (mixing_type(k) == convective_mixing) dc(k) = 0
-         end do
-      end subroutine zero_if_convective
 
 
       subroutine zero_if_tiny(s, dc)
