@@ -120,6 +120,15 @@
                     d_alfa_dlnT * (lambda(i) - weak_lowT_rate(ir))
                lambda(i) = alfa*lambda(i) + beta*weak_lowT_rate(ir)
                dlambda_dlnRho(i) = alfa*dlambda_dlnRho(i)
+               ! the tables omit forbidden transitions, so they lack the ground state
+               ! decays of al26 and cl36.  use the low T rate as their lower limit.
+               ! (cl36 emits electrons, which high densities can block)
+               if ((cid == ial26 .or. (cid == icl36 .and. YeRho < 1d5)) .and. &
+                     lambda(i) < weak_lowT_rate(ir)) then
+                  lambda(i) = weak_lowT_rate(ir)
+                  dlambda_dlnT(i) = 0d0
+                  dlambda_dlnRho(i) = 0d0
+               end if
             end if
          end do
 
