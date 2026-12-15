@@ -414,6 +414,9 @@ contains
       integer, intent(in) :: k_a
       integer, intent(in) :: k_b
 
+      character(len=16) :: opacity
+      real(dp) :: response(5,2)
+
       ! Store data associated with envelope face k into the point_data
       ! array at position j
 
@@ -421,13 +424,25 @@ contains
       m(j) = s%m_grav(k)
       L(j) = s%L(k)
 
-      P(j) = eval_face(s%dq, s%Peos, k, 1, s%nz)
+      ! At the surface use the same P and T as the atmosphere boundary.
+      ! Extrapolating from the two outer cells can give negative pressure.
+      opacity = 'unavailable'
+      if (k == 1 .and. .not. add_atmosphere) then
+         call get_gyre_T_tau_response(s, r(j), opacity, response, ierr)
+         if (ierr /= 0) return
+      end if
+      if (opacity /= 'unavailable') then
+         P(j) = response(1,1)
+         T(j) = response(1,2)
+      else
+         P(j) = eval_face(s%dq, s%Peos, k, 1, s%nz)
+         T(j) = eval_face(s%dq, s%T, k, 1, s%nz)
+      end if
       if (s%interpolate_rho_for_pulse_data) then
          rho(j) = eval_face(s%dq, s%rho, k, k_a, k_b)
       else
          rho(j) = eval_face_rho(s, k, k_a, k_b)
       end if
-      T(j) = eval_face(s%dq, s%T, k, 1, s%nz)
 
       N2(j) = eval_face_A_ast(s, k, k_a, k_b)*s%grav(k)/s%r(k)
       Gamma_1(j) = eval_face(s%dq, s%gamma1, k, k_a, k_b)
@@ -670,6 +685,7 @@ contains
     response = 0d0
     if (r_outer /= s% r(1) .or. s% atm_option /= 'T_tau') return
     if (s% use_other_surface_PT .or. s% do_starspots .or. s% RSP_flag) return
+    if (s% use_compression_outer_BC .or. s% use_fixed_vsurf_outer_BC) return
     if (s% use_fixed_Psurf_outer_BC .or. s% use_zero_Pgas_outer_BC .or. s% use_RSP_L_eqn_outer_BC) return
 
     ! Use the atmosphere partials used by Star LNA, before its offsets from the
