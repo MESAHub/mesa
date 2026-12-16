@@ -40,8 +40,6 @@ module math_constants
    real(kind=dp), parameter :: p_twopi = 6.28318530717958647692528677_dp
    real(kind=dp), parameter :: p_fourpi = 12.56637061435917295385057353_dp
    real(kind=dp), parameter :: p_root2 = 1.41421356237309504880168872_dp
-   real(kind=dp), parameter :: p_rootpi = 1.77245387556702677717522568_dp
-   real(kind=dp), parameter :: p_oorootpi = 1.0_dp/p_rootpi
 
    real(kind=dp), parameter :: p_euler = 0.577215664901532860606512_dp
 
