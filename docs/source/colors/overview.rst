@@ -30,7 +30,7 @@ The colors module is controlled via the ``&colors`` namelist with key options:
 - ``make_csv``: Output detailed spectral energy distributions
 - ``colors_results_directory``: Directory for output files
 
-Filter files are SED_Tools ``.dat`` files. Their ``DetectorType=photon|energy`` metadata field selects the photon- or energy-counting integration convention; filters without a ``DetectorType`` field are treated as photon-counting. See ``colors/README.rst`` for the file format.
+Filter files may carry a ``DetectorType=photon|energy`` field; filters without it are treated as photon-counting.
 
 Filter-specific magnitude columns are automatically added to history output based on the selected instrument.
 

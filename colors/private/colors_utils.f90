@@ -162,16 +162,8 @@ contains
       close (unit)
    end subroutine load_vega_sed
 
-   ! reads a filter curve in the SED_Tools format, with wavelengths in Angstrom. the only
-   ! metadata field used is DetectorType: photon|energy, the response convention of the curve
-   ! (default photon). it is read from the column-name row:
-   !    Wavelength,Transmission,...;DetectorType=energy;...
-   ! (case-insensitive value; a missing or unrecognised value is treated as photon).
-   ! all integrals in the colors module weight by lambda, i.e. they assume a photon-counting
-   ! response. an energy-counting curve T_E is converted to its photon-counting equivalent
-   ! T_E/lambda (Bessell & Murphy 2012, eq. A9), which makes the lambda-weighted band average
-   ! equal to int(F T_E)/int(T_E). the curve is rescaled to keep its peak transmission;
-   ! the normalisation cancels in every ratio that uses it.
+   ! reads a filter curve; DetectorType=energy in the column-name row (default photon) marks an
+   ! energy-counting curve, converted to photon-counting T/lambda (Bessell & Murphy 2012, eq. A9)
    subroutine load_filter(directory, filter_wavelengths, filter_trans)
       character(len=*), intent(in) :: directory
       real(dp), dimension(:), allocatable, intent(out) :: filter_wavelengths, filter_trans
@@ -203,6 +195,11 @@ contains
          end if
       end do
 
+      if (n_rows == 0) then
+         print *, "Error: no data rows in filter file ", trim(directory)
+         call mesa_error(__FILE__, __LINE__)
+      end if
+
       if (detector_type /= "photon" .and. detector_type /= "energy") then
          print *, "Warning: unknown DetectorType '", trim(detector_type), "' in ", trim(directory), "; assuming photon"
          detector_type = "photon"
@@ -227,15 +224,14 @@ contains
 
       close (unit)
 
-      if (detector_type == "energy" .and. n_rows > 0) then
+      if (detector_type == "energy") then
          peak = maxval(filter_trans)
          where (filter_wavelengths > 0.0_dp) filter_trans = filter_trans/filter_wavelengths
          if (maxval(filter_trans) > 0.0_dp) filter_trans = filter_trans*(peak/maxval(filter_trans))
       end if
    end subroutine load_filter
 
-   ! if line is a column-name row carrying "key=value" items after its second comma,
-   ! sets value to the lower-cased value of the item
+   ! sets value to the lower-cased value of the ";key=" item in line, else of the ",key=" item, if any
    subroutine read_row_field(line, key, value)
       character(len=*), intent(in) :: line, key
       character(len=*), intent(inout) :: value
