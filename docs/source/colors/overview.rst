@@ -30,6 +30,8 @@ The colors module is controlled via the ``&colors`` namelist with key options:
 - ``make_csv``: Output detailed spectral energy distributions
 - ``colors_results_directory``: Directory for output files
 
+Filter files may carry a ``DetectorType=photon|energy`` field; filters without it are treated as photon-counting.
+
 Filter-specific magnitude columns are automatically added to history output based on the selected instrument.
 
 See the ``star/test_suite/custom_colors`` test suite case for usage examples.
