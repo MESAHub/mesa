@@ -3571,10 +3571,11 @@
          complex(dp), intent(in) :: eigenvector(:)
          integer, intent(out) :: ierr
          integer :: io, k
-         real(dp) :: kinetic_energy, work_norm, &
-            pressure_work, turb_pressure_work, eddy_visc_work, &
+         real(dp) :: kinetic_energy, work_norm, pressure_factor, cs, cs_m1, &
+            pressure_work, turb_pressure_work, eddy_visc_work, surface_pressure_work, riemann_work, &
             rad_lum_work, conv_lum_work, turb_lum_work, total_work, &
             c_pressure_work, c_turb_pressure_work, c_eddy_visc_work, &
+            c_surface_pressure_work, c_riemann_work, &
             c_rad_lum_work, c_conv_lum_work, c_turb_lum_work, c_total_work
          character(len=512) :: filename
          character(len=16) :: mode_string
@@ -3591,6 +3592,8 @@
          kinetic_energy = kinetic_energy_for_star_LNA_work(s, map, eigenvector)
          work_norm = kinetic_energy
          if (work_norm <= 0d0) work_norm = 1d0
+         ! Project the pressure work onto the kinetic energy defined with |sigma*delta r|^2.
+         pressure_factor = 1d0 + pow2(sigma_re/sigma_im)
 
          write(io,'(a)') '# star_LNA work terms'
          write(io,'(a,1x,i0)') '# mode', mode
@@ -3621,15 +3624,17 @@
          write(io,'(a)') '# work columns are divided by work_normalization'
          write(io,'(a)') &
             '# pressure_work and turb_pressure_work use the operator pressure closure'
-         write(io,'(a)') &
-            '# eddy_visc_work and luminosity work have not been compared with RSP/RSP2 output'
-         write(io,'(a)') &
-            '# total_work is the sum of the six work columns; it is not constrained by sigma_real'
+         write(io,'(a,1x,1pe24.16)') '# pressure_factor', pressure_factor
+         write(io,'(a)') '# total_work = pressure_factor*(pressure_work + turb_pressure_work + ' // &
+            'surface_pressure_work) + eddy_visc_work + riemann_work'
+         write(io,'(a)') '# Luminosity diagnostics are excluded from mechanical work.'
+         write(io,'(a)') '# Surface work is at k=1. Riemann work is at face k between cells k-1 and k.'
          write(io,'(a)') &
             '# k logT r_div_R pressure_work turb_pressure_work eddy_visc_work ' // &
             'rad_lum_work conv_lum_work turb_lum_work total_work ' // &
             'c_pressure_work c_turb_pressure_work c_eddy_visc_work ' // &
-            'c_rad_lum_work c_conv_lum_work c_turb_lum_work c_total_work'
+            'c_rad_lum_work c_conv_lum_work c_turb_lum_work c_total_work ' // &
+            'surface_pressure_work riemann_work c_surface_pressure_work c_riemann_work'
 
          c_pressure_work = 0d0
          c_turb_pressure_work = 0d0
@@ -3638,13 +3643,16 @@
          c_conv_lum_work = 0d0
          c_turb_lum_work = 0d0
          c_total_work = 0d0
+         c_surface_pressure_work = 0d0
+         c_riemann_work = 0d0
+         cs_m1 = 0d0
 
          do k = 1, map%nz
             dlnrho = star_LNA_eigen_component(map, eigenvector, k, lna_var_lnd)
             dlnT = star_LNA_eigen_component(map, eigenvector, k, lna_var_lnT)
             dspec_vol = -dlnrho/s% rho(k)
 
-            call star_LNA_pressure_perturbations(s, map, k, eigenvector, dPeos, dPtrb, ierr)
+            call star_LNA_pressure_perturbations(s, map, k, eigenvector, dPeos, dPtrb, cs, ierr)
             if (ierr /= 0) then
                close(io)
                return
@@ -3675,6 +3683,21 @@
 
             pressure_work = -pi*s% dm(k)*aimag(conjg(dPeos)*dspec_vol)
             turb_pressure_work = -pi*s% dm(k)*aimag(conjg(dPtrb)*dspec_vol)
+            surface_pressure_work = 0d0
+            riemann_work = 0d0
+            if (k == 1) then
+               surface_pressure_work = surface_pressure_work_for_star_LNA(s, map, eigenvector, ierr)
+            else if (s% u_flag) then
+               riemann_work = riemann_work_for_star_LNA( &
+                  s, map, k, sigma_re, sigma_im, eigenvector, max(cs, cs_m1))
+            else if (s% mlt_Pturb_factor > 0d0) then
+               turb_pressure_work = turb_pressure_work + mlt_Pturb_work_for_star_LNA(s, map, k, eigenvector, ierr)
+            end if
+            if (ierr /= 0) then
+               close(io)
+               return
+            end if
+            cs_m1 = cs
             eddy_visc_work = eddy_viscous_work_for_star_LNA( &
                s, map, k, sigma_im, eigenvector, ierr)
             if (ierr /= 0) then
@@ -3690,8 +3713,10 @@
             rad_lum_work = rad_lum_work/work_norm
             conv_lum_work = conv_lum_work/work_norm
             turb_lum_work = turb_lum_work/work_norm
-            total_work = pressure_work + turb_pressure_work + eddy_visc_work + &
-               rad_lum_work + conv_lum_work + turb_lum_work
+            surface_pressure_work = surface_pressure_work/work_norm
+            riemann_work = riemann_work/work_norm
+            total_work = pressure_factor*(pressure_work + turb_pressure_work + surface_pressure_work) + &
+               eddy_visc_work + riemann_work
 
             c_pressure_work = c_pressure_work + pressure_work
             c_turb_pressure_work = c_turb_pressure_work + turb_pressure_work
@@ -3699,14 +3724,17 @@
             c_rad_lum_work = c_rad_lum_work + rad_lum_work
             c_conv_lum_work = c_conv_lum_work + conv_lum_work
             c_turb_lum_work = c_turb_lum_work + turb_lum_work
+            c_surface_pressure_work = c_surface_pressure_work + surface_pressure_work
+            c_riemann_work = c_riemann_work + riemann_work
             c_total_work = c_total_work + total_work
 
-            write(io,'(i8,1x,16(1pe24.16,1x))') &
+            write(io,'(i8,1x,20(1pe24.16,1x))') &
                k, s% lnT(k)/ln10, s% r(k)/s% r(1), &
                pressure_work, turb_pressure_work, eddy_visc_work, &
                rad_lum_work, conv_lum_work, turb_lum_work, total_work, &
                c_pressure_work, c_turb_pressure_work, c_eddy_visc_work, &
-               c_rad_lum_work, c_conv_lum_work, c_turb_lum_work, c_total_work
+               c_rad_lum_work, c_conv_lum_work, c_turb_lum_work, c_total_work, &
+               surface_pressure_work, riemann_work, c_surface_pressure_work, c_riemann_work
          end do
 
          close(io)
@@ -3725,6 +3753,8 @@
          kinetic_energy = 0d0
          velocity_var = velocity_var_for_star_LNA(map)
          do k = 1, map%nz
+            ! An algebraic surface pressure row has no velocity inertia.
+            if (k == 1 .and. .not. use_surface_momentum_row_for_star_LNA(s)) cycle
             dv = star_LNA_eigen_component(map, eigenvector, k, velocity_var)
             if (velocity_var == lna_var_u) then
                dm_velocity = s% dm(k)
@@ -3736,22 +3766,108 @@
       end function kinetic_energy_for_star_LNA_work
 
 
-      subroutine star_LNA_pressure_perturbations(s, map, k, eigenvector, dPeos, dPtrb, ierr)
+      subroutine star_LNA_pressure_perturbations(s, map, k, eigenvector, dPeos, dPtrb, cs, ierr)
          type(star_info), pointer :: s
          type(star_LNA_var_map), intent(in) :: map
          integer, intent(in) :: k
          complex(dp), intent(in) :: eigenvector(:)
          complex(dp), intent(out) :: dPeos, dPtrb
+         real(dp), intent(out) :: cs
          integer, intent(out) :: ierr
-         type(auto_diff_real_star_order1) :: Peos_ad, Ptrb_ad
+         type(auto_diff_real_star_order1) :: Peos_ad, Ptrb_ad, conv_vel_ad
 
          call pressure_components_for_star_LNA(s, k, Peos_ad, Ptrb_ad, ierr)
          if (ierr /= 0) return
+         cs = 0d0
+         if (s% u_flag) then
+            ! Match the pressure before the gravity reconstruction in do1_uface_and_Pface.
+            if (map%Riemann_Pturb .and. k > 1) then
+               conv_vel_ad = get_mlt_vc_start(s, k)
+               if (tdc_lna_active(s)) call tdc_conv_vel_for_star_LNA(s, k, conv_vel_ad)
+               Ptrb_ad = Ptrb_ad + s% mlt_Pturb_factor*pow2(conv_vel_ad)*get_rho_face(s, k)/3d0
+            end if
+            cs = sqrt(s% gamma1(k)*(Peos_ad%val + Ptrb_ad%val)/s% rho(k))
+         end if
 
          call star_LNA_perturbation_from_ad(map, k, Peos_ad, eigenvector, dPeos, ierr)
          if (ierr /= 0) return
          call star_LNA_perturbation_from_ad(map, k, Ptrb_ad, eigenvector, dPtrb, ierr)
       end subroutine star_LNA_pressure_perturbations
+
+
+      real(dp) function surface_pressure_work_for_star_LNA(s, map, eigenvector, ierr) result(work)
+         type(star_info), pointer :: s
+         type(star_LNA_var_map), intent(in) :: map
+         complex(dp), intent(in) :: eigenvector(:)
+         integer, intent(out) :: ierr
+         type(auto_diff_real_star_order1) :: P_bc_ad, lnP_bc_ad, rhs_ad
+         real(dp) :: area, dm
+         complex(dp) :: dr, dP
+
+         ierr = 0
+         work = 0d0
+         if (s% use_fixed_vsurf_outer_BC) return
+         area = 4d0*pi*pow2(s% r(1))
+         if (use_surface_momentum_row_for_star_LNA(s)) then
+            call surface_P_bc_for_star_LNA(s, P_bc_ad, lnP_bc_ad, ierr)
+         else
+            ! The pressure constraint replaces the surface momentum equation.
+            ! The force on this massless boundary balances the interior force.
+            P_bc_ad = 0d0
+            call surface_momentum_rhs_for_star_LNA(s, P_bc_ad, rhs_ad, ierr)
+            if (ierr /= 0) return
+            dm = star_LNA_dm_face(s, 1)
+            if (s% u_flag) dm = s% dm(1)
+            P_bc_ad = rhs_ad*dm/area
+         end if
+         if (ierr /= 0) return
+         call star_LNA_perturbation_from_ad(map, 1, P_bc_ad, eigenvector, dP, ierr)
+         if (ierr /= 0) return
+         dr = s% r(1)*star_LNA_eigen_component(map, eigenvector, 1, lna_var_lnR)
+         ! The exterior pressure acts inward.
+         work = -pi*area*aimag(conjg(dr)*dP)
+      end function surface_pressure_work_for_star_LNA
+
+
+      real(dp) function mlt_Pturb_work_for_star_LNA(s, map, k, eigenvector, ierr) result(work)
+         type(star_info), pointer :: s
+         type(star_LNA_var_map), intent(in) :: map
+         integer, intent(in) :: k
+         complex(dp), intent(in) :: eigenvector(:)
+         integer, intent(out) :: ierr
+         type(auto_diff_real_star_order1) :: d_mlt_Pturb_ad
+         complex(dp) :: dr, dP
+
+         ! The face velocity equation uses the MLT pressure difference at this face.
+         work = 0d0
+         call d_mlt_Pturb_face_for_star_LNA(s, k, d_mlt_Pturb_ad)
+         call star_LNA_perturbation_from_ad(map, k, d_mlt_Pturb_ad, eigenvector, dP, ierr)
+         if (ierr /= 0) return
+         dr = s% r(k)*star_LNA_eigen_component(map, eigenvector, k, lna_var_lnR)
+         work = -pi*4d0*pi*pow2(s% r(k))*aimag(conjg(dr)*dP)
+      end function mlt_Pturb_work_for_star_LNA
+
+
+      real(dp) function riemann_work_for_star_LNA(s, map, k, sigma_re, sigma_im, eigenvector, cs) result(work)
+         type(star_info), pointer :: s
+         type(star_LNA_var_map), intent(in) :: map
+         integer, intent(in) :: k
+         real(dp), intent(in) :: sigma_re, sigma_im, cs
+         complex(dp), intent(in) :: eigenvector(:)
+         complex(dp) :: du, du_m1, du_face
+         real(dp) :: area
+
+         ! At a static HLLC interface the two wave speeds are +/-max(cs_L,cs_R).
+         ! Subtract the face velocity from each cell velocity to isolate dissipation
+         ! from the reversible pressure work. Count each interior face once.
+         area = 4d0*pi*pow2(s% r(k))
+         du = star_LNA_eigen_component(map, eigenvector, k, lna_var_u)
+         du_m1 = star_LNA_eigen_component(map, eigenvector, k-1, lna_var_u)
+         du_face = cmplx(sigma_re, sigma_im, kind=dp)*s% r(k)* &
+            star_LNA_eigen_component(map, eigenvector, k, lna_var_lnR)
+         work = -pi*area*cs/abs(sigma_im)*( &
+            s% rho(k)*pow2(abs(du - du_face)) + s% rho(k-1)*pow2(abs(du_m1 - du_face)))
+      end function riemann_work_for_star_LNA
 
 
       real(dp) function eddy_viscous_work_for_star_LNA( &

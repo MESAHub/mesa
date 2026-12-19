@@ -282,9 +282,12 @@
       ! star_LNA_write_work_integrals
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
       ! If true, write <prefix>_work_<mode>.data for each selected mode.
-      ! Pressure and turbulent pressure work use the same closure as the
-      ! equations. Eddy viscosity and luminosity work are diagnostic terms.
-      ! The sum of the work columns need not equal the eigenvalue growth rate.
+      ! The mechanical work per cycle is normalized by the mode kinetic energy.
+      ! For sigma = sigma_real + i*sigma_imag, multiply the sum of the pressure,
+      ! turbulent pressure and surface pressure work by 1 + (sigma_real/sigma_imag)^2.
+      ! Add the eddy viscosity work and, for u_flag, the HLLC interface work
+      ! to obtain total_work. The luminosity columns are separate diagnostics.
+      ! The c_ columns accumulate inward from the surface (k = 1).
       !
       ! star_LNA_set_initial_velocity
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
