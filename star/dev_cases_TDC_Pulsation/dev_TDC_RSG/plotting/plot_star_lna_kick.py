@@ -26,36 +26,94 @@ def read_integer_control(name):
     return int(match.group(1))
 
 
-def read_metadata(path):
-    metadata = {}
-    with path.open() as stream:
+def read_lna_table(filename):
+    """Read the named columns and the metadata written with this run."""
+    header = {}
+    with (LNA_DIR / filename).open() as stream:
         for line in stream:
-            if not line.startswith("#"):
+            fields = line.removeprefix("#").split()
+            if fields[:1] == ["k"] or fields[:2] == ["mode", "control_mode_index"]:
                 break
-            fields = line[1:].split()
             if len(fields) == 2:
-                metadata[fields[0]] = fields[1]
-    return metadata
+                header[fields[0]] = fields[1]
+        else:
+            raise ValueError(f"Missing LNA column names in {filename}")
+        values = np.loadtxt(stream, ndmin=2)
+    if values.shape[1] != len(fields):
+        raise ValueError(f"Unexpected columns in {filename}")
+    return np.rec.fromarrays(values.T, names=fields), header
 
 
-def load_eigenfunction(mode):
-    path = LNA_DIR / f"star_LNA_eigenfunction_{mode}.data"
-    return np.loadtxt(path), read_metadata(path)
+def load_modes():
+    table, header = read_lna_table("star_LNA_period_growth.data")
+    if header["star_LNA_set_initial_velocity"] != "T":
+        raise ValueError("No velocity kick was requested for this LNA calculation")
+
+    # The saved controls need not match a later edit of inlist_pulses.
+    components = []
+    for i in (1, 2, 3):
+        mode = int(header[f"star_LNA_kick_mode_{i}"])
+        weight = float(header[f"star_LNA_kick_fraction_{i}"])
+        if mode > 0 and weight > 0:
+            components.append((mode, weight))
+    selected = {mode for mode, _ in components}
+    if not selected or selected != set(
+        table.mode[table.selected_for_initial_velocity == 1]
+    ):
+        raise ValueError("Kick components disagree with the selected LNA modes")
+
+    modes = {}
+    variable = None
+    for row in table:
+        mode = int(row.mode)
+        data, meta = read_lna_table(f"star_LNA_eigenfunction_{mode}.data")
+        if variable is None:
+            variable = meta["velocity_variable"]
+            grid = data
+        if (
+            variable not in ("u", "v")
+            or meta["velocity_variable"] != variable
+            or int(meta["mode"]) != mode
+            or int(meta["model_nz"]) != int(header["model_nz"])
+            or any(
+                meta[key] != header[key]
+                for key in header
+                if key.startswith("star_LNA_kick_")
+            )
+            or int(meta["eigen_index"]) != row.eigen_index
+            or float(meta["sigma_real"]) != row.sigma_real
+            or float(meta["sigma_imag"]) != row.sigma_imag
+            or (meta["selected_for_initial_velocity"] == "T") != (mode in selected)
+            or not np.array_equal(data.k, np.arange(1, int(header["nz"]) + 1))
+            or not np.array_equal(data.q, grid.q)
+            or not np.array_equal(data.r, grid.r)
+        ):
+            raise ValueError(f"Mismatched LNA eigenfunction for mode {mode}")
+        modes[mode] = data
+    return table, header, modes, components, variable
 
 
-def displacement_shapes(data):
-    radius = data[:, 3]
-    dlnr = data[:, 6] + 1j * data[:, 7]
-    relative_dlnr = dlnr / dlnr[0]
+def velocity_kick(modes, components, header):
+    """Match add_star_LNA_kick_component and set_star_LNA_velocity_from_eigenvector."""
+    # re_v and im_v store the active variable, either face v or cell u.
+    combined = np.zeros(int(header["nz"]), dtype=complex)
+    for mode, weight in components:
+        data = modes[mode]
+        velocity = data.re_v + 1j * data.im_v
+        if abs(velocity[0]) <= 1e-99:
+            raise ValueError(f"Zero surface velocity in mode {mode}")
+        combined += weight * (velocity / velocity[0])
+    combined /= sum(weight for _, weight in components)
+    if not np.isfinite(combined).all() or abs(combined[0]) <= 1e-99:
+        raise ValueError("Invalid combined kick eigenfunction")
 
-    phase = np.angle(relative_dlnr)
-    sign = np.ones_like(phase)
-    sign[np.abs(phase) > 0.5 * np.pi] = -1.0
-    current = sign * np.abs(radius * dlnr) / np.abs(radius[0] * dlnr[0])
-
-    # This is the real displacement slice used by the former GYRE kick.
-    real_slice = np.real(radius * dlnr / (radius[0] * dlnr[0]))
-    return current, real_slice, phase
+    combined /= combined[0]
+    # MESA zeros the velocity below an LNA envelope cut.
+    kick = np.zeros(int(header["model_nz"]))
+    kick[: len(combined)] = (
+        float(header["star_LNA_kick_vsurf_km_per_sec"]) * combined.real
+    )
+    return kick, np.angle(combined)
 
 
 def count_nodes(shape, threshold=0.0, mask=None):
@@ -66,32 +124,74 @@ def count_nodes(shape, threshold=0.0, mask=None):
     return int(np.count_nonzero(crossings))
 
 
-def kinematic_quality(data, metadata):
-    sigma = float(metadata["sigma_real"]) + 1j * float(metadata["sigma_imag"])
-    radius = data[:, 3]
-    dlnr = data[:, 6] + 1j * data[:, 7]
-    velocity = data[:, 8] + 1j * data[:, 9]
+def profile_for_model(model_number, pre_kick=False):
+    """Never substitute a nearby model for an unsaved snapshot."""
+    path = CASE_DIR / "profile_pre_kick.data"
+    if pre_kick and path.is_file():
+        profile = MesaData(str(path))
+        if profile.model_number == model_number:
+            return profile
 
-    velocity_term = velocity / radius
-    radius_term = sigma * dlnr
-    residual = velocity_term - radius_term
-    scale = np.abs(velocity_term) + np.abs(radius_term) + np.finfo(float).tiny
-    balance_residual = np.abs(residual) / scale
-    amplitude_ratio = np.abs(velocity_term) / np.maximum(
-        np.abs(radius_term), np.finfo(float).tiny
-    )
-    return balance_residual, amplitude_ratio
-
-
-def profile_number_for_model(model_number):
-    index = np.loadtxt(LOGS_DIR / "profiles.index", dtype=int, skiprows=1)
-    row = index[np.argmin(np.abs(index[:, 0] - model_number))]
-    return int(row[2])
+    path = LOGS_DIR / "profiles.index"
+    if path.is_file():
+        index = np.loadtxt(path, dtype=int, skiprows=1, ndmin=2)
+        if index.size:
+            for number in index[index[:, 0] == model_number, 2][::-1]:
+                path = LOGS_DIR / f"profile{number}.data"
+                if path.is_file():
+                    profile = MesaData(str(path))
+                    if profile.model_number == model_number:
+                        return profile
+    return None
 
 
-def profile_for_model(model_number):
-    number = profile_number_for_model(model_number)
-    return MesaData(str(LOGS_DIR / f"profile{number}.data"))
+def kick_temperature(before, data, row, model_nz):
+    # The RSG case usually has no profile at the kick. Its work table has
+    # logT on precisely the grid used for the eigenfunction.
+    n = len(data)
+    if before is not None:
+        if len(before.q) != model_nz or not np.allclose(
+            before.q[:n], data.q, rtol=1e-10, atol=1e-14
+        ):
+            raise ValueError("Pre-kick profile and eigenfunction use different grids")
+        return before.logT
+    filename = f"star_LNA_work_{int(row.mode)}.data"
+    if n == model_nz and (LNA_DIR / filename).is_file():
+        work, meta = read_lna_table(filename)
+        if (
+            int(meta["mode"]) != row.mode
+            or int(meta["eigen_index"]) != row.eigen_index
+            or float(meta["sigma_real"]) != row.sigma_real
+            or float(meta["sigma_imag"]) != row.sigma_imag
+            or not np.array_equal(work.k, data.k)
+            or not np.allclose(work.r_div_R, data.r / data.r[0], rtol=1e-10, atol=0)
+        ):
+            raise ValueError("LNA work file and eigenfunction do not match")
+        return work.logT
+    return None
+
+
+def read_history():
+    # Pulsation histories can be several GB. Read just the plotted columns.
+    names = [
+        "model_number",
+        "day",
+        "time_step_sec",
+        "v_surf_km_s",
+        "v_div_csound_surf",
+        "num_retries",
+    ]
+    with (LOGS_DIR / "history.data").open() as stream:
+        for _ in range(5):
+            next(stream)
+        fields = next(stream).split()
+        values = np.loadtxt(
+            stream, usecols=[fields.index(name) for name in names], ndmin=2
+        )
+    # Keep the last branch after a restart, as in MesaData.remove_backups.
+    models = values[:, 0]
+    keep = np.r_[models[:-1] < np.minimum.accumulate(models[:0:-1])[::-1], True]
+    return np.rec.fromarrays(values[keep].T, names=names)
 
 
 def plot_history(history, kick_model):
@@ -147,115 +247,148 @@ def plot_history(history, kick_model):
     plt.close(figure)
 
 
-def plot_kick_profile(kick_model, selected_mode):
-    before = profile_for_model(kick_model)
-    after = profile_for_model(kick_model + 10)
-    later = profile_for_model(kick_model + 200)
-    data, metadata = load_eigenfunction(selected_mode)
-    current, real_slice, phase = displacement_shapes(data)
-    requested_velocity = float(metadata["star_LNA_kick_vsurf_km_per_sec"])
+def plot_kick_profile(
+    kick_model, kick, phase, variable, components, logT, profiles, history
+):
+    location = "cell" if variable == "u" else "face"
+    coord = logT if logT is not None else np.arange(1, len(kick) + 1)
+    xlabel = r"$\log_{10}(T/{\rm K})$" if logT is not None else "Zone from surface"
+    limit = 4.2 if logT is not None else max(2, len(kick) // 10)
+    if np.count_nonzero(coord <= limit) < 2:
+        limit = coord[min(len(coord) - 1, max(1, len(coord) // 10))]
 
     figure, axes = plt.subplots(2, 2, figsize=(11.0, 7.8))
+    full, outer = axes[0]
+    for axis, title in zip((full, outer), ("Full model", "Near the surface")):
+        zoom = axis is outer
+        use = coord <= limit if zoom else slice(None)
+        axis.plot(coord[use], kick[use], color="#b33a3a", lw=2, label="LNA kick")
+        for number, profile, color in profiles:
+            if profile is None or (zoom and number == kick_model):
+                continue
+            x = profile.logT if logT is not None else profile.zone
+            use = x <= limit if zoom else slice(None)
+            label = (
+                f"Before (model {number})"
+                if number == kick_model
+                else f"Model {number}"
+            )
+            axis.plot(x[use], profile.vel_km_per_s[use], "--", color=color, label=label)
+        if not zoom:
+            axis.axhline(0.0, color="0.75", linewidth=0.8, zorder=0)
+        axis.set(xlabel=xlabel, ylabel="Velocity (km/s)", title=title)
+        if len(axis.get_legend_handles_labels()[0]) > 1:
+            axis.legend(frameon=False)
 
-    axes[0, 0].plot(
-        before.logT, requested_velocity * current, color="#b33a3a", label="current kick"
+    # Phase of the same surface-normalized velocity used in the kick.
+    axes[1, 0].plot(coord[: len(phase)], phase / np.pi, color="#6a3d9a")
+    axes[1, 0].axhline(0, color="0.75", linewidth=0.8, zorder=0)
+    axes[1, 0].set(
+        xlabel=xlabel,
+        ylabel=r"Phase ($\pi$ rad)",
+        title="Velocity phase relative to the surface",
     )
-    axes[0, 0].plot(
-        before.logT,
-        requested_velocity * real_slice,
-        color="#1f4e79",
-        linestyle="--",
-        label="real displacement slice",
-    )
-    axes[0, 0].axhline(0.0, color="0.75", linewidth=0.8)
-    axes[0, 0].set_ylabel("Velocity shape (km/s)")
-    axes[0, 0].set_title("Selected eigenfunction")
-    axes[0, 0].legend(frameon=False)
 
-    outer = before.logT <= 4.2
-    axes[0, 1].plot(
-        before.logT[outer],
-        requested_velocity * current[outer],
-        color="#b33a3a",
-        label="imposed at model 200",
+    # The target history row precedes assignment. The next row is already evolved.
+    offset = history.model_number - kick_model
+    use = (offset > 0) & (offset <= 200)
+    response = axes[1, 1]
+    if use.any():
+        response.plot(
+            offset[use],
+            history.v_surf_km_s[use],
+            ".-",
+            ms=2,
+            color="#1f4e79",
+            label="Accepted steps",
+        )
+    response.scatter(
+        [0], history.v_surf_km_s[offset == 0], color="0.45", label="Before"
     )
-    axes[0, 1].plot(
-        after.logT[outer], after.vel_km_per_s[outer], color="#d17c00", label="model 210"
+    response.scatter([0], [kick[0]], color="#b33a3a", label="LNA kick", zorder=3)
+    response.set(
+        xlabel="Steps after kick",
+        ylabel="Velocity (km/s)",
+        title=f"Outermost {location}",
     )
-    axes[0, 1].plot(
-        later.logT[outer], later.vel_km_per_s[outer], color="#2e7d32", label="model 400"
-    )
-    axes[0, 1].axhline(0.0, color="0.75", linewidth=0.8)
-    axes[0, 1].set_ylabel("Velocity (km/s)")
-    axes[0, 1].set_title("Near-surface response")
-    axes[0, 1].legend(frameon=False)
-
-    axes[1, 0].plot(before.logT, phase / np.pi, color="#6a3d9a")
-    axes[1, 0].axhline(0.5, color="0.65", linestyle=":", linewidth=0.8)
-    axes[1, 0].axhline(-0.5, color="0.65", linestyle=":", linewidth=0.8)
-    axes[1, 0].set_ylabel(r"Phase of $\delta\ln R$ ($\pi$ rad)")
-    axes[1, 0].set_xlabel(r"$\log_{10}(T/{\rm K})$")
-
-    axes[1, 1].plot(before.logT, before.vel_km_per_s, color="0.45", label="model 200")
-    axes[1, 1].plot(after.logT, after.vel_km_per_s, color="#d17c00", label="model 210")
-    axes[1, 1].plot(later.logT, later.vel_km_per_s, color="#2e7d32", label="model 400")
-    axes[1, 1].axhline(0.0, color="0.75", linewidth=0.8)
-    axes[1, 1].set_ylabel("Velocity (km/s)")
-    axes[1, 1].set_xlabel(r"$\log_{10}(T/{\rm K})$")
-    axes[1, 1].set_title("Profile evolution")
-    axes[1, 1].legend(frameon=False)
-
+    response.legend(frameon=False)
     for axis in axes.flat:
         axis.grid(alpha=0.2)
-
-    figure.suptitle(f"Star LNA kick from selected mode {selected_mode}")
+    modes = " + ".join(str(mode) for mode, _ in components)
+    figure.suptitle(
+        f"Reconstructed Star LNA kick at model {kick_model}   ·   {location} velocity ${variable}$   ·   mode {modes}"
+    )
     figure.tight_layout()
     figure.savefig(PLOT_DIR / "kick_profile.png", dpi=180)
     plt.close(figure)
 
 
-def collect_mode_quality(background):
-    period_growth = np.loadtxt(LNA_DIR / "star_LNA_period_growth.data")
+def collect_mode_quality(table, modes, variable, logT):
     records = []
-    for row in period_growth:
-        mode = int(row[0])
-        data, metadata = load_eigenfunction(mode)
-        current, real_slice, _ = displacement_shapes(data)
-        balance_residual, amplitude_ratio = kinematic_quality(data, metadata)
-        records.append(
-            {
-                "mode": mode,
-                "period": row[6],
-                "growth": row[9],
-                "selected": bool(int(row[2])),
-                "nodes": count_nodes(real_slice),
-                "nodes_001": count_nodes(real_slice, threshold=1.0e-2),
-                "outer_nodes": count_nodes(
-                    real_slice, threshold=1.0e-3, mask=background.logT < 5.0
-                ),
-                "median_balance_residual": float(np.median(balance_residual)),
-                "median_amplitude_ratio": float(np.median(amplitude_ratio)),
-                "current_min": float(np.min(current)),
-                "current_max": float(np.max(current)),
-            }
+    for row in table:
+        mode = int(row.mode)
+        data = modes[mode]
+        dlnr = data.re_lnR + 1j * data.im_lnR
+        displacement = data.r * dlnr
+        outer = logT[: len(data)] < 5.0 if logT is not None else None
+        if abs(displacement[0]) > 0:
+            real_slice = (displacement / displacement[0]).real
+            nodes = count_nodes(real_slice)
+            nodes_001 = count_nodes(real_slice, threshold=1e-2)
+            outer_nodes = (
+                count_nodes(real_slice, 1e-3, outer) if outer is not None else None
+            )
+        else:
+            nodes = nodes_001 = outer_nodes = None
+
+        # The radius equation involves the face velocity. For u the saved
+        # velocity is at the cell center, so use the solver residual instead.
+        record = dict(
+            mode=mode,
+            period=row.period_days,
+            growth=row.logKE_per_cycle,
+            selected=bool(row.selected_for_initial_velocity),
+            nodes=nodes,
+            nodes_001=nodes_001,
+            outer_nodes=outer_nodes,
+            residual=row.max_eigenvector_residual,
         )
+        if variable == "v":
+            velocity_term = (data.re_v + 1j * data.im_v) / data.r
+            radius_term = complex(row.sigma_real, row.sigma_imag) * dlnr
+            scale = np.abs(velocity_term) + np.abs(radius_term) + np.finfo(float).tiny
+            balance = np.abs(velocity_term - radius_term) / scale
+            ratio = np.abs(velocity_term) / np.maximum(
+                np.abs(radius_term), np.finfo(float).tiny
+            )
+            record.update(
+                median_balance=np.median(balance),
+                max_balance=np.max(balance),
+                median_ratio=np.median(ratio),
+            )
+        records.append(record)
     return records
 
 
-def plot_mode_quality(records):
+def plot_mode_quality(records, variable):
     mode = np.array([record["mode"] for record in records])
-    nodes = np.array([record["nodes_001"] for record in records])
-    ratio = np.array([record["median_amplitude_ratio"] for record in records])
+    nodes = np.array([record["nodes_001"] for record in records], dtype=float)
     growth = np.array([record["growth"] for record in records])
     selected = np.array([record["selected"] for record in records])
 
     figure, axes = plt.subplots(3, 1, figsize=(9.0, 8.4), sharex=True)
     axes[0].bar(mode, nodes, color=np.where(selected, "#b33a3a", "#1f4e79"))
-    axes[0].set_ylabel("Nodes above 1%\nof surface amplitude")
+    axes[0].set_ylabel("Displacement nodes\nabove 1%\nof surface amplitude")
 
-    axes[1].semilogy(mode, ratio, "o-", color="#6a3d9a")
-    axes[1].axhline(1.0, color="0.4", linestyle="--", linewidth=0.8)
-    axes[1].set_ylabel(r"Median $|\delta v/r|/|\sigma\delta\ln R|$")
+    if variable == "v":
+        ratio = [record["median_ratio"] for record in records]
+        axes[1].semilogy(mode, ratio, "o-", color="#6a3d9a")
+        axes[1].axhline(1.0, color="0.4", linestyle="--", linewidth=0.8)
+        axes[1].set_ylabel(r"Median $|\delta v/r|/|\sigma\delta\ln R|$")
+    else:
+        residuals = [record["residual"] for record in records]
+        axes[1].semilogy(mode, residuals, "o-", color="#6a3d9a")
+        axes[1].set_ylabel("Max. eigenvector residual")
 
     axes[2].plot(mode, growth, "o-", color="#2e7d32")
     axes[2].axhline(0.0, color="0.65", linewidth=0.8)
@@ -282,64 +415,81 @@ def plot_mode_quality(records):
     plt.close(figure)
 
 
-def write_diagnostics(history, kick_model, selected_mode, records):
-    kick_index = np.flatnonzero(history.model_number == kick_model)[0]
-    next_index = np.flatnonzero(history.model_number == kick_model + 1)[0]
-    background = profile_for_model(kick_model)
-    data, metadata = load_eigenfunction(selected_mode)
-    current, real_slice, _ = displacement_shapes(data)
-    balance_residual, amplitude_ratio = kinematic_quality(data, metadata)
-    crossings = np.flatnonzero(current[:-1] * current[1:] < 0.0)
-    first_crossing = crossings[0]
-    sigma_imag = float(metadata["sigma_imag"])
-    period_days = 2.0 * np.pi / sigma_imag / 86400.0
-    requested_velocity = float(metadata["star_LNA_kick_vsurf_km_per_sec"])
-
+def write_diagnostics(
+    history, kick_model, kick, variable, components, logT, profiles, records
+):
+    i = np.flatnonzero(history.model_number == kick_model)[0]
+    peak = np.argmax(np.abs(kick))
     lines = [
         "Star LNA kick diagnostics",
         "=========================",
         "",
         f"kick model: {kick_model}",
-        f"selected one-based mode: {selected_mode}",
-        f"selected zero-based control index: {int(metadata['control_mode_index'])}",
-        f"selected period: {period_days:.8g} days",
-        f"requested surface velocity: {requested_velocity:.8g} km/s",
-        f"surface Mach number after kick: {history.v_div_csound_surf[next_index]:.8g}",
-        f"accepted timestep before kick: {history.time_step_sec[kick_index]:.8g} s",
-        f"first accepted timestep after kick: {history.time_step_sec[next_index]:.8g} s",
-        f"timestep reduction factor: {history.time_step_sec[kick_index] / history.time_step_sec[next_index]:.8g}",
-        f"retries before first accepted post-kick step: {int(history.num_retries[next_index] - history.num_retries[kick_index])}",
-        f"elapsed simulated time after kick: {history.day[-1] - history.day[kick_index]:.8g} days",
-        "",
-        "Selected displacement shape",
-        "---------------------------",
-        f"all real-slice sign changes: {count_nodes(real_slice)}",
-        f"sign changes above 1 percent of surface amplitude: {count_nodes(real_slice, threshold=1.0e-2)}",
-        f"sign changes above 0.1 percent for logT < 5: {count_nodes(real_slice, threshold=1.0e-3, mask=background.logT < 5.0)}",
-        f"first current-kick sign change: zones {first_crossing + 1} to {first_crossing + 2}",
-        f"first sign-change logT interval: {background.logT[first_crossing]:.8g} to {background.logT[first_crossing + 1]:.8g}",
-        f"first sign-change velocities: "
-        f"{requested_velocity * current[first_crossing]:.8g} to "
-        f"{requested_velocity * current[first_crossing + 1]:.8g} km/s",
-        f"maximum difference from the former GYRE real displacement slice: {np.max(np.abs(current - real_slice)):.8g}",
-        "",
-        "Kinematic eigenvector check",
-        "---------------------------",
-        "The radius row requires delta_v/r = sigma*delta_lnR on the static background.",
-        f"median normalized balance residual: {np.median(balance_residual):.8g}",
-        f"maximum normalized balance residual: {np.max(balance_residual):.8g}",
-        f"median amplitude ratio |delta_v/r|/|sigma*delta_lnR|: {np.median(amplitude_ratio):.8g}",
-        "",
-        "Selected mode table",
-        "-------------------",
-        "mode period_days logKE nodes nodes_gt_0.01 outer_nodes median_balance median_amplitude_ratio",
+        f"velocity variable: {variable} ({'cell' if variable == 'u' else 'face'})",
+        "one-based modes and relative weights: "
+        + ", ".join(f"{mode} ({weight:g})" for mode, weight in components),
+        f"reconstructed surface velocity: {kick[0]:.8g} km/s",
+        f"maximum absolute velocity: {abs(kick[peak]):.8g} km/s at k = {peak + 1}",
+        f"velocity sign changes: {count_nodes(kick)}",
     ]
-    for record in records:
+    crossings = np.flatnonzero(kick[:-1] * kick[1:] < 0.0)
+    if crossings.size:
+        k = crossings[0]
+        lines.append(f"first velocity sign change: zones {k + 1} to {k + 2}")
         lines.append(
-            f"{record['mode']:4d} {record['period']:12.5e} {record['growth']:12.5e} "
-            f"{record['nodes']:5d} {record['nodes_001']:5d} {record['outer_nodes']:5d} "
-            f"{record['median_balance_residual']:12.5e} {record['median_amplitude_ratio']:12.5e}"
+            f"first sign-change velocities: {kick[k]:.8g} to {kick[k + 1]:.8g} km/s"
         )
+        if logT is not None:
+            lines.append(
+                f"first sign-change logT interval: {logT[k]:.8g} to {logT[k + 1]:.8g}"
+            )
+
+    for number, profile, _ in profiles:
+        if profile is None:
+            lines.append(f"no saved profile for model {number}")
+    lines.append(f"accepted timestep before kick: {history.time_step_sec[i]:.8g} s")
+    if i + 1 < len(history) and history.model_number[i + 1] == kick_model + 1:
+        lines.extend(
+            [
+                f"first evolved surface velocity: {history.v_surf_km_s[i + 1]:.8g} km/s",
+                f"first evolved surface Mach number: {history.v_div_csound_surf[i + 1]:.8g}",
+                f"first accepted timestep after kick: {history.time_step_sec[i + 1]:.8g} s",
+                f"timestep reduction factor: {history.time_step_sec[i] / history.time_step_sec[i + 1]:.8g}",
+                f"retries before first accepted post-kick step: {int(history.num_retries[i + 1] - history.num_retries[i])}",
+            ]
+        )
+    lines.append(
+        f"elapsed simulated time after kick: {history.day[-1] - history.day[i]:.8g} days"
+    )
+
+    lines.extend(
+        [
+            "",
+            "Selected mode table",
+            "-------------------",
+            "Node counts refer to the real, surface-normalized radial displacement.",
+            "Outer nodes use logT < 5 and amplitude above 0.1%.",
+        ]
+    )
+    columns = "mode period_days logKE nodes nodes_gt_0.01 outer_nodes max_eigenvector_residual"
+    if variable == "v":
+        columns += " median_balance max_balance median_amplitude_ratio"
+    lines.append(columns)
+    for record in records:
+        counts = " ".join(
+            str(record[key]) if record[key] is not None else "NA"
+            for key in ("nodes", "nodes_001", "outer_nodes")
+        )
+        line = (
+            f"{record['mode']:4d} {record['period']:12.5e} {record['growth']:12.5e} "
+            f"{counts} {record['residual']:12.5e}"
+        )
+        if variable == "v":
+            line += (
+                f" {record['median_balance']:12.5e} {record['max_balance']:12.5e}"
+                f" {record['median_ratio']:12.5e}"
+            )
+        lines.append(line)
     (PLOT_DIR / "kick_diagnostics.txt").write_text("\n".join(lines) + "\n")
 
 
@@ -354,15 +504,33 @@ def main():
     )
 
     kick_model = read_integer_control("star_LNA_model_number")
-    selected_mode = read_integer_control("star_LNA_kick_mode_1")
-    history = MesaData(str(LOGS_DIR / "history.data"))
-    background = profile_for_model(kick_model)
-    records = collect_mode_quality(background)
+    table, header, modes, components, variable = load_modes()
+    kick, phase = velocity_kick(modes, components, header)
+    history = read_history()
+    if kick_model not in history.model_number:
+        raise ValueError(f"Kick model {kick_model} is absent from history.data")
+
+    profiles = [
+        (
+            kick_model + offset,
+            profile_for_model(kick_model + offset, offset == 0),
+            color,
+        )
+        for offset, color in ((0, "0.45"), (10, "#d17c00"), (200, "#2e7d32"))
+    ]
+    first_mode = components[0][0]
+    row = table[table.mode == first_mode][0]
+    logT = kick_temperature(profiles[0][1], modes[first_mode], row, len(kick))
+    records = collect_mode_quality(table, modes, variable, logT)
 
     plot_history(history, kick_model)
-    plot_kick_profile(kick_model, selected_mode)
-    plot_mode_quality(records)
-    write_diagnostics(history, kick_model, selected_mode, records)
+    plot_kick_profile(
+        kick_model, kick, phase, variable, components, logT, profiles, history
+    )
+    plot_mode_quality(records, variable)
+    write_diagnostics(
+        history, kick_model, kick, variable, components, logT, profiles, records
+    )
 
 
 if __name__ == "__main__":
