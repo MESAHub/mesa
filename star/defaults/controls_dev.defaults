@@ -24,6 +24,41 @@
 
       use_TDC_Y_face_seeded_newton = .false.
 
+      ! steps_before_use_comoving_atmosphere
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! A negative value disables the comoving atmosphere. Zero starts on the
+      ! initial model. A positive value starts at the first accepted model with
+      ! model_number >= steps_before_use_comoving_atmosphere. Set this to
+      ! star_LNA_model_number to match the atmosphere before the linear analysis.
+      !
+      ! At activation, match the pressure of the equilibrium atmosphere,
+      !
+      ! .. math::
+      !
+      !    M_{\rm atm} = \frac{4\pi R_0^2}{g_0}
+      !       \left(P_{\rm atm,0} - \frac{2F_0}{3c}\right), \qquad
+      !    F_0 = \frac{L_0}{4\pi R_0^2}, \qquad g_0 = \frac{GM}{R_0^2}.
+      !
+      ! If enabled, ``floor_momentum_outer_BC_at_Prad`` applies only when
+      ! matching the column mass at activation.
+      !
+      ! This thin exterior column moves with the outer face. Its mass stays
+      ! fixed through subsequent steps, retries and photo restarts. The pressure is
+      !
+      ! .. math::
+      !
+      !    P_b = \frac{2F}{3c} + \frac{M_{\rm atm}}{4\pi R^2}
+      !       \left(\frac{GM}{R^2} + \frac{du}{dt}\right).
+      !
+      ! Requires u_flag, use_momentum_outer_BC, fixed mass and the total energy
+      ! equation. The column has no self-gravity. The temperature boundary
+      ! condition and optical depth are unchanged. The history column
+      ! comoving_atmosphere_mass gives the matched mass in grams.
+      !
+      ! ::
+
+      steps_before_use_comoving_atmosphere = -1
+
       ! Hydro matrix solver options
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~
       ! ``hydro_matrix_solver`` selects the linear solver for the stellar

@@ -22,7 +22,7 @@
       use star_private_def
       use star_utils, only: get_mlt_vc_start
       use auto_diff
-      use hydro_vars, only: set_vars_if_needed
+      use hydro_vars, only: set_vars_if_needed, set_comoving_atmosphere_mass
       use hydro_riemann, only: do_uface_and_Pface
       use star_lna_turbulence_closures, only: tdc_lna_active, tdc_conv_vel_for_star_LNA
       use star_lna_support, only: &
@@ -65,6 +65,9 @@
          s% have_mixing_info = .false.
 
          call set_vars_if_needed(s, 0d0, 'star_LNA', ierr)
+         if (ierr /= 0) goto 100
+
+         call set_comoving_atmosphere_mass(s, ierr)
          if (ierr /= 0) goto 100
 
          call check_star_LNA_model(s, ierr)

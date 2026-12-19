@@ -378,7 +378,7 @@
     max_logT_for_include_P_and_L_in_velocity_time_centering, &
     steps_before_use_TDC, use_P_d_1_div_rho_form_of_work, compare_TDC_to_MLT, &
     use_TDC_Y_face_seeded_newton, &
-    hydro_matrix_solver, &
+    steps_before_use_comoving_atmosphere, hydro_matrix_solver, &
     check_hydro_matrix_residual, check_hydro_matrix_residual_tolerance, &
     steps_before_remesh_for_TDC_pulsations, remesh_for_TDC_pulsations_log_core_zoning, &
     velocity_logT_lower_bound, &
@@ -2164,6 +2164,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  s% include_mlt_in_velocity_time_centering = include_mlt_in_velocity_time_centering
  s% compare_TDC_to_MLT = compare_TDC_to_MLT
  s% use_TDC_Y_face_seeded_newton = use_TDC_Y_face_seeded_newton
+ s% steps_before_use_comoving_atmosphere = steps_before_use_comoving_atmosphere
  s% hydro_matrix_solver = hydro_matrix_solver
  s% check_hydro_matrix_residual = check_hydro_matrix_residual
  s% check_hydro_matrix_residual_tolerance = check_hydro_matrix_residual_tolerance
@@ -3911,6 +3912,7 @@ solver_test_partials_sink_name = s% solver_test_partials_sink_name
  include_mlt_in_velocity_time_centering = s% include_mlt_in_velocity_time_centering
  compare_TDC_to_MLT = s% compare_TDC_to_MLT
  use_TDC_Y_face_seeded_newton = s% use_TDC_Y_face_seeded_newton
+ steps_before_use_comoving_atmosphere = s% steps_before_use_comoving_atmosphere
  hydro_matrix_solver = s% hydro_matrix_solver
  check_hydro_matrix_residual = s% check_hydro_matrix_residual
  check_hydro_matrix_residual_tolerance = s% check_hydro_matrix_residual_tolerance

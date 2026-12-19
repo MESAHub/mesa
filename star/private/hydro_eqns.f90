@@ -738,6 +738,7 @@
 
       subroutine PT_eqns_surf(s, nvar, do_du_dt, do_dv_dt, do_equL, P_surf_work_ad, use_P_surf_work, ierr)
 
+         use hydro_riemann, only: surface_column_pressure
          use star_utils, only: save_eqn_residual_info
          use eos_lib, only: Radiation_Pressure
          use hydro_temperature, only: do1_constant_L_eqn
@@ -777,7 +778,9 @@
          end if
 
          need_P_surf = .false.
-         if (s% use_compression_outer_BC) then
+         if (s% comoving_atmosphere_mass /= 0d0) then
+            need_P_surf = .true.
+         else if (s% use_compression_outer_BC) then
             call set_compression_BC(ierr)
          else if (s% use_zero_Pgas_outer_BC) then
             P_bc_ad = Radiation_Pressure(s% T_start(1))
@@ -817,7 +820,12 @@
          end if
 
          if (need_P_surf) then
-            if (s% use_momentum_outer_BC) then
+            if (s% comoving_atmosphere_mass /= 0d0) then
+               call surface_column_pressure(s, .false., P_bc_ad, ierr)
+               if (ierr /= 0) return
+               s% P_surf = P_bc_ad%val
+               call set_momentum_BC(ierr)
+            else if (s% use_momentum_outer_BC) then
                if (s% floor_momentum_outer_BC_at_Prad) then
                   ! Do not let the atmosphere imply negative gas pressure.
                   if (P_bc_ad%val < Prad_bc_ad%val) then

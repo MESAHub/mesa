@@ -345,6 +345,7 @@
 
          s% using_gold_tolerances = .false.
          s% using_velocity_time_centering = .false.
+         s% comoving_atmosphere_mass = 0d0
 
          s% using_revised_net_name = .false.
          s% revised_net_name = ''
@@ -924,6 +925,7 @@
          end if
 
          num_trace_history_values = s% num_trace_history_values
+         s% comoving_atmosphere_mass = 0d0
          ! A new starting model has no accepted turnover history.
          if (associated(s% superad_reduction_history_du)) deallocate(s% superad_reduction_history_du)
          if (associated(s% superad_reduction_history_eta_du)) deallocate(s% superad_reduction_history_eta_du)

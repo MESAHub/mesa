@@ -1,6 +1,7 @@
          
          logical :: compare_TDC_to_MLT
          logical :: use_TDC_Y_face_seeded_newton
+         integer :: steps_before_use_comoving_atmosphere
          character(32) :: hydro_matrix_solver
          logical :: check_hydro_matrix_residual
          real(dp) :: check_hydro_matrix_residual_tolerance

@@ -1920,6 +1920,8 @@ contains
 
          case(h_total_eps_grav)
             val = s% total_eps_grav
+         case(h_comoving_atmosphere_mass)
+            val = s% comoving_atmosphere_mass
          case(h_work_outward_at_surface)
             val = s% work_outward_at_surface
          case(h_work_inward_at_center)

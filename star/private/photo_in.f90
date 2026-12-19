@@ -302,6 +302,13 @@
          call read_part_number(iounit)
          if (failed('final read_part_number')) return
 
+         read(iounit, iostat=ierr) s% comoving_atmosphere_mass
+         if (is_iostat_end(ierr)) then
+            s% comoving_atmosphere_mass = 0d0
+            ierr = 0
+         end if
+         if (failed('comoving_atmosphere_mass')) return
+
          s% need_to_setvars = .true.  ! set this after photo out or photo in
 
          close(iounit)

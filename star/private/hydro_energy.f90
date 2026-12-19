@@ -874,6 +874,11 @@
          end if
 
          work_ad = A_times_v_face_ad*P_face_ad
+         if (k == 1 .and. present(P_surf_ad) .and. .not. skip_Peos .and. &
+               s% comoving_atmosphere_mass > 0d0 .and. .not. s% using_velocity_time_centering) then
+            ! Use the midpoint velocity for the inertia term to give Delta(0.5 M u^2)/dt.
+            work_ad = work_ad - 0.5d0*s% comoving_atmosphere_mass*pow2(wrap_dxh_u_face(s, 1))/s% dt
+         end if
          work = work_ad%val
 
          if (k == 1) s% work_outward_at_surface = work

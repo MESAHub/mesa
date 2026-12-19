@@ -197,6 +197,9 @@
 
          call write_part_number(iounit)
 
+         ! A trailing record leaves photos without a comoving atmosphere unchanged.
+         if (s% comoving_atmosphere_mass > 0d0) write(iounit) s% comoving_atmosphere_mass
+
          s% need_to_setvars = .true.
 
          contains

@@ -285,7 +285,7 @@
          use winds, only: set_mdot
          use alloc, only: check_sizes, fill_star_info_arrays_with_NaNs
          use do_one_utils, only: write_terminal_header
-         use hydro_vars, only: set_vars_if_needed, set_vars, set_cgrav
+         use hydro_vars, only: set_vars_if_needed, set_vars, set_cgrav, set_comoving_atmosphere_mass
          use mix_info, only: set_cz_bdy_mass
          use hydro_rotation, only: use_xh_to_update_i_rot, set_rotation_info
          use star_utils
@@ -406,6 +406,8 @@
 
          if (first_try) then  ! i.e., not a redo or retry
             s% have_new_generation = .false.
+            call set_comoving_atmosphere_mass(s, ierr)
+            if (failed('set_comoving_atmosphere_mass')) return
             ! Remesh the start state with the same time centering as the solve.
             if ((s% steps_before_use_velocity_time_centering == 0) .or. &
                 (s% steps_before_use_velocity_time_centering > 0 .and. &

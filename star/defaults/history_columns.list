@@ -833,6 +833,7 @@
       !virial_thm_P_avg
       !virial_thm_rel_err
       !work_inward_at_center
+      !comoving_atmosphere_mass ! g
       !work_outward_at_surface
 
 

@@ -667,7 +667,8 @@
       integer, parameter :: h_max_eff_mix_speed_div_csound = h_rti_regions + 1
       integer, parameter :: h_max_effective_mixing_speed_div_csound = h_max_eff_mix_speed_div_csound + 1
 
-      integer, parameter :: h_col_id_max = h_max_effective_mixing_speed_div_csound
+      integer, parameter :: h_comoving_atmosphere_mass = h_max_effective_mixing_speed_div_csound + 1
+      integer, parameter :: h_col_id_max = h_comoving_atmosphere_mass
 
       character (len=maxlen_history_column_name) :: history_column_name(h_col_id_max)
       type (integer_dict), pointer :: history_column_names_dict
@@ -865,6 +866,7 @@
          history_column_name(h_virial_thm_P_avg) = 'virial_thm_P_avg'
          history_column_name(h_virial_thm_rel_err) = 'virial_thm_rel_err'
          history_column_name(h_total_eps_grav) = 'total_eps_grav'
+         history_column_name(h_comoving_atmosphere_mass) = 'comoving_atmosphere_mass'
          history_column_name(h_work_outward_at_surface) = 'work_outward_at_surface'
          history_column_name(h_work_inward_at_center) = 'work_inward_at_center'
          history_column_name(h_total_nuclear_heating) = 'total_nuclear_heating'

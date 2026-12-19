@@ -34,7 +34,7 @@
       public :: set_cgrav
       public :: set_hydro_vars
       public :: unpack_xh
-      public :: set_Teff_info_for_eqns
+      public :: set_Teff_info_for_eqns, set_comoving_atmosphere_mass
       public :: set_Teff
       public :: get_surf_PT
       public :: set_grads
@@ -365,6 +365,44 @@
          call set_dm_bar(s, s% nz, s% dm, s% dm_bar)
 
       end subroutine unpack_xh
+
+
+      subroutine set_comoving_atmosphere_mass(s, ierr)
+         use eos_lib, only: Radiation_Pressure
+         type(star_info), pointer :: s
+         integer, intent(out) :: ierr
+         real(dp) :: r, L, Teff, lnT, lnP, partials(8), P, area, g, mass
+
+         ierr = 0
+         if (s% steps_before_use_comoving_atmosphere < 0) then
+            s% comoving_atmosphere_mass = 0d0
+            return
+         end if
+         if (s% doing_relax .or. s% comoving_atmosphere_mass > 0d0) return
+         if (s% model_number < s% steps_before_use_comoving_atmosphere) return
+
+         ! Match the accepted model before the LNA velocity perturbation or the next step.
+         call set_Teff_info_for_eqns(s, .true., .true., .true., r, L, Teff, &
+            lnT, partials(1), partials(2), partials(3), partials(4), &
+            lnP, partials(5), partials(6), partials(7), partials(8), ierr)
+         if (ierr /= 0) return
+         P = exp(lnP)
+         if (s% floor_momentum_outer_BC_at_Prad) P = max(P, Radiation_Pressure(exp(lnT)))
+         area = 4d0*pi*r*r
+         g = s% cgrav(1)*s% m(1)/(r*r)
+         if (g <= 0d0 .or. P <= two_thirds*L/(area*clight)) then
+            write(*,'(a)') 'A comoving atmosphere requires positive gravity and column weight.'
+            ierr = -1
+            return
+         end if
+         mass = (area*P - two_thirds*L/clight)/g
+         if (is_bad(mass) .or. mass <= 0d0) then
+            ierr = -1
+            return
+         end if
+         s% comoving_atmosphere_mass = mass
+         write(*,'(a,i0,a,1pe24.16)') 'Comoving atmosphere at model ', s% model_number, ', mass (g) ', mass
+      end subroutine set_comoving_atmosphere_mass
 
 
       subroutine set_Teff(s, ierr)

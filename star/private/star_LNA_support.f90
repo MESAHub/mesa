@@ -48,7 +48,7 @@
          wrap_lnT_00, wrap_lnT_m1, wrap_r_00, wrap_r_p1, wrap_r_m1, &
          wrap_T_00, wrap_T_m1, wrap_v_00, wrap_v_p1, wrap_s_00
       use hydro_vars, only: set_Teff_info_for_eqns
-      use hydro_riemann, only: do_uface_and_Pface, eval_Riemann_dudt_rhs
+      use hydro_riemann, only: do_uface_and_Pface, eval_Riemann_dudt_rhs, surface_column_pressure
       use hydro_rsp2, only: rsp2_flux_residual
       use reconstructed_face_support, only: &
          get_effective_gradr_factor_ad, get_Lrad_per_gradT_face_ad, &
@@ -205,6 +205,12 @@
 
          if (s% use_compression_outer_BC) then
             write(*,'(a)') 'star_LNA does not support the compression outer BC.'
+            ierr = -1
+            return
+         end if
+
+         if (s% use_fixed_vsurf_outer_BC .and. s% comoving_atmosphere_mass > 0d0) then
+            write(*,'(a)') 'A comoving atmosphere is incompatible with use_fixed_vsurf_outer_BC.'
             ierr = -1
             return
          end if
@@ -782,6 +788,8 @@
             call add_ad_partials_to_A(map, mtx, row, 1, 1d0, velocity_rhs_ad, ierr)
             if (ierr /= 0) return
             mtx%B(row, col_velocity) = 1d0
+            if (s% comoving_atmosphere_mass > 0d0) &
+               mtx%B(row, col_velocity) = 1d0 + s% comoving_atmosphere_mass/s% dm(1)
          else
             resid_ad = lnP_bc_ad - wrap_lnPeos_00(s, 1)
             call add_ad_partials_to_A(map, mtx, row, 1, 1d0, resid_ad, ierr)
@@ -921,6 +929,13 @@
          type(star_info), pointer :: s
          type(auto_diff_real_star_order1), intent(out) :: P_bc_ad, lnP_bc_ad
          integer, intent(out) :: ierr
+
+         if (s% comoving_atmosphere_mass /= 0d0) then
+            call surface_column_pressure(s, .true., P_bc_ad, ierr)
+            if (ierr /= 0) return
+            lnP_bc_ad = log(P_bc_ad)
+            return
+         end if
 
          if (s% use_zero_Pgas_outer_BC) then
             call constant_surface_P_bc_for_star_LNA(Radiation_Pressure(s% T_start(1)), P_bc_ad, lnP_bc_ad)
@@ -3625,6 +3640,10 @@
          write(io,'(a)') &
             '# pressure_work and turb_pressure_work use the operator pressure closure'
          write(io,'(a,1x,1pe24.16)') '# pressure_factor', pressure_factor
+         if (s% comoving_atmosphere_mass > 0d0) then
+            write(io,'(a,1x,1pe24.16)') '# comoving_atmosphere_mass', s% comoving_atmosphere_mass
+            write(io,'(a)') '# Kinetic energy includes the column. Surface work is due to escaping radiation.'
+         end if
          write(io,'(a)') '# total_work = pressure_factor*(pressure_work + turb_pressure_work + ' // &
             'surface_pressure_work) + eddy_visc_work + riemann_work'
          write(io,'(a)') '# Luminosity diagnostics are excluded from mechanical work.'
@@ -3758,6 +3777,7 @@
             dv = star_LNA_eigen_component(map, eigenvector, k, velocity_var)
             if (velocity_var == lna_var_u) then
                dm_velocity = s% dm(k)
+               if (k == 1) dm_velocity = dm_velocity + s% comoving_atmosphere_mass
             else
                dm_velocity = star_LNA_dm_face(s, k)
             end if

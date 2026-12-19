@@ -44,11 +44,47 @@
       private
       public :: do_surf_Riemann_dudt_eqn, do1_Riemann_momentum_eqn, &
          do_uface_and_Pface, get_Riemann_shock_diagnostics, &
-         get_RTI_momentum_diffusion, eval_Riemann_dudt_rhs
+         get_RTI_momentum_diffusion, eval_Riemann_dudt_rhs, surface_column_pressure
          ! Riemann energy eqn is now part of the standard energy equation
          ! Riemann dlnR_dt rqn is now part of the standard radius equation
 
       contains
+
+      subroutine surface_column_pressure(s, static, P, ierr)
+         use const_def, only: clight, two_thirds
+         use star_utils, only: get_area_info_opt_time_center
+         type(star_info), pointer :: s
+         logical, intent(in) :: static
+         type(auto_diff_real_star_order1), intent(out) :: P
+         integer, intent(out) :: ierr
+         type(auto_diff_real_star_order1) :: r, area, inv_R2, accel
+
+         ierr = 0
+         if (.not. s% u_flag .or. .not. s% use_momentum_outer_BC .or. &
+               s% use_zero_Pgas_outer_BC .or. s% use_fixed_Psurf_outer_BC .or. &
+               s% use_fixed_vsurf_outer_BC .or. s% use_compression_outer_BC .or. &
+               s% use_P_d_1_div_rho_form_of_work .or. s% eps_grav_form_for_energy_eqn .or. &
+               s% mstar_dot /= 0d0 .or. s% comoving_atmosphere_mass < 0d0) then
+            write(*,'(a)') 'A comoving atmosphere requires u_flag, a momentum BC, fixed mass and total energy.'
+            ierr = -1
+            return
+         end if
+
+         r = wrap_r_00(s, 1)
+         if (static) then
+            ! Star LNA puts the column inertia in the time derivative matrix.
+            area = 4d0*pi*pow2(r)
+            accel = s% cgrav(1)*s% m(1)/pow2(r)
+         else
+            call get_area_info_opt_time_center(s, 1, area, inv_R2, ierr)
+            if (ierr /= 0) return
+            ! This gravity times the displacement gives the change in potential energy.
+            accel = s% cgrav(1)*s% m(1)/(r*s% r_start(1)) + wrap_dxh_u_face(s, 1)/s% dt
+         end if
+         ! Outgoing hemispheric radiation and the force on the comoving column.
+         P = (two_thirds*wrap_L_00(s, 1)/clight + s% comoving_atmosphere_mass*accel)/area
+      end subroutine surface_column_pressure
+
 
       subroutine do_surf_Riemann_dudt_eqn(s, P_surf_ad, nvar, ierr)
          type (star_info), pointer :: s

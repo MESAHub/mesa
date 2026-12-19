@@ -167,6 +167,7 @@
          real(dp) :: cumulative_energy_error, cumulative_extra_heating
          real(dp) :: total_energy_initial, tau_factor, tau_base
          real(dp) :: force_tau_factor, force_opacity_factor
+         real(dp) :: comoving_atmosphere_mass  ! g, fixed after matching the atmosphere
          real(dp) :: revised_max_yr_dt, astero_revised_max_yr_dt
          real(dp) :: gradT_excess_alpha_old
          real(dp) :: crystal_core_boundary_mass
