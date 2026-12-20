@@ -277,6 +277,7 @@
     split_merge_amr_keep_R_center_fixed, &
     trace_split_merge_amr, equal_split_density_amr, use_hydro_merge_limits_in_mesh_plan, &
     split_merge_amr_use_metric_zoning_for_u_flag, &
+    split_merge_amr_nz_logR, split_merge_amr_nz_logtau, split_merge_amr_nz_logT, &
     split_merge_amr_metric_logR_weight, split_merge_amr_metric_logtau_weight, split_merge_amr_metric_logT_weight, &
     split_merge_amr_metric_min_delta_lnR, split_merge_amr_metric_min_delta_lntau, split_merge_amr_metric_min_delta_lnT, &
     split_merge_amr_reconstruct_pressure_for_u_flag, &
@@ -679,6 +680,15 @@
     ierr = 0
 
     if (s% split_merge_amr_use_metric_zoning_for_u_flag .and. &
+          max(s% split_merge_amr_nz_logR, s% split_merge_amr_nz_logtau, s% split_merge_amr_nz_logT) > 0 .and. &
+          s% split_merge_amr_mesh_delta_coeff <= 0d0) then
+       write(*,'(a)') 'split_merge_amr_mesh_delta_coeff must be positive for independent zone targets'
+       ierr = -1
+       return
+    end if
+
+    if (s% split_merge_amr_use_metric_zoning_for_u_flag .and. &
+          max(s% split_merge_amr_nz_logR, s% split_merge_amr_nz_logtau, s% split_merge_amr_nz_logT) <= 0 .and. &
           max(0d0, s% split_merge_amr_metric_logR_weight) + &
           max(0d0, s% split_merge_amr_metric_logtau_weight) + &
           max(0d0, s% split_merge_amr_metric_logT_weight) <= 0d0 .and. &
@@ -1673,6 +1683,9 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  s% equal_split_density_amr = equal_split_density_amr
  s% use_hydro_merge_limits_in_mesh_plan = use_hydro_merge_limits_in_mesh_plan
  s% split_merge_amr_use_metric_zoning_for_u_flag = split_merge_amr_use_metric_zoning_for_u_flag
+ s% split_merge_amr_nz_logR = split_merge_amr_nz_logR
+ s% split_merge_amr_nz_logtau = split_merge_amr_nz_logtau
+ s% split_merge_amr_nz_logT = split_merge_amr_nz_logT
  s% split_merge_amr_metric_logR_weight = split_merge_amr_metric_logR_weight
  s% split_merge_amr_metric_logtau_weight = split_merge_amr_metric_logtau_weight
  s% split_merge_amr_metric_logT_weight = split_merge_amr_metric_logT_weight
@@ -3428,6 +3441,9 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  equal_split_density_amr = s% equal_split_density_amr
  use_hydro_merge_limits_in_mesh_plan = s% use_hydro_merge_limits_in_mesh_plan
  split_merge_amr_use_metric_zoning_for_u_flag = s% split_merge_amr_use_metric_zoning_for_u_flag
+ split_merge_amr_nz_logR = s% split_merge_amr_nz_logR
+ split_merge_amr_nz_logtau = s% split_merge_amr_nz_logtau
+ split_merge_amr_nz_logT = s% split_merge_amr_nz_logT
  split_merge_amr_metric_logR_weight = s% split_merge_amr_metric_logR_weight
  split_merge_amr_metric_logtau_weight = s% split_merge_amr_metric_logtau_weight
  split_merge_amr_metric_logT_weight = s% split_merge_amr_metric_logT_weight

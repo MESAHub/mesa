@@ -722,13 +722,47 @@
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
       ! If true, and ``use_split_merge_amr`` and ``u_flag`` are true, use the
-      ! weighted split/merge metric controls below instead of the standard
+      ! split/merge metric controls below instead of the standard
       ! zoning controls based on a single coordinate. Ignored for
       ! ``v_flag``.
 
       ! ::
 
     split_merge_amr_use_metric_zoning_for_u_flag = .false.
+
+
+      ! split_merge_amr_nz_logR
+      ! ~~~~~~~~~~~~~~~~~~~~~~~
+      ! split_merge_amr_nz_logtau
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! split_merge_amr_nz_logT
+      ! ~~~~~~~~~~~~~~~~~~~~~~~
+
+      ! With metric zoning for u_flag, set a positive target for each coordinate
+      ! to resolve independently on the same mesh. If all targets are nonpositive,
+      ! use the weights and split_merge_amr_nz_baseline as before. Otherwise
+      ! ignore the weights and baseline and omit coordinates with no target.
+      !
+      ! Divide each positive target by split_merge_amr_mesh_delta_coeff,
+      ! truncate to an integer and use at least one zone. For these effective
+      ! targets, the size of cell k is
+      !
+      ! .. math::
+      !
+      !    S_k = \sum_{X \in \{r,\tau,T\}}
+      !          N_X \frac{|\Delta \ln X|_k}{\sum_j |\Delta \ln X|_j}.
+      !
+      ! Use the same normalization floors and cell differences as for the
+      ! weighted metric. Compare S_k with split_merge_amr_MaxLong and its
+      ! inverse with split_merge_amr_MaxShort. For a proposed merge, sum the
+      ! contributions of both cells. At fixed structure, changing one target
+      ! leaves the contributions from the other coordinates unchanged.
+      !
+      ! ::
+
+    split_merge_amr_nz_logR = 0
+    split_merge_amr_nz_logtau = 0
+    split_merge_amr_nz_logT = 0
 
 
       ! split_merge_amr_metric_logR_weight
@@ -768,7 +802,7 @@
       ! If temperatures are invalid or have zero total variation, omit this
       ! contribution and its weight from the target.
       !
-      ! This contributes to both splits and merges through the existing metric:
+      ! For the weighted metric,
       ! the target per cell is the sum of active weights divided by the effective
       ! ``split_merge_amr_nz_baseline``. Increasing this relative weight allocates
       ! more of that mesh budget to temperature variation; it does not directly

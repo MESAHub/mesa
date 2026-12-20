@@ -400,6 +400,8 @@
             metric_delta_lnR, metric_delta_lntau, metric_delta_lnT, &
             guarded_undersize_ratio
          real(dp) :: cell_metric(3), pair_metric(3), guarded_pair_metric(3)
+         integer :: metric_nz(3)
+         logical :: independent_zoning
          logical :: hydrid_zoning, flipped_hydrid_zoning, log_zoning, logtau_zoning, &
             du_div_cs_limit_flag, metric_zoning, metric_merge_guard, dq_merge_guard
          integer :: nz, nz_baseline, k, nz_r_core, i_merge, ip_merge, &
@@ -440,9 +442,22 @@
             nullify(v,r_for_v)
          end if
 
-         metric_logR_weight = max(0d0, s% split_merge_amr_metric_logR_weight)
-         metric_logtau_weight = max(0d0, s% split_merge_amr_metric_logtau_weight)
-         metric_logT_weight = max(0d0, s% split_merge_amr_metric_logT_weight)
+         metric_nz = 0
+         if (s% u_flag .and. s% split_merge_amr_use_metric_zoning_for_u_flag) then
+            metric_nz = max(0, [s% split_merge_amr_nz_logR, s% split_merge_amr_nz_logtau, &
+               s% split_merge_amr_nz_logT])
+            where (metric_nz > 0) metric_nz = max(1, int(dble(metric_nz)/s% split_merge_amr_mesh_delta_coeff))
+         end if
+         independent_zoning = any(metric_nz > 0)
+         if (independent_zoning) then
+            metric_logR_weight = dble(metric_nz(1))
+            metric_logtau_weight = dble(metric_nz(2))
+            metric_logT_weight = dble(metric_nz(3))
+         else
+            metric_logR_weight = max(0d0, s% split_merge_amr_metric_logR_weight)
+            metric_logtau_weight = max(0d0, s% split_merge_amr_metric_logtau_weight)
+            metric_logT_weight = max(0d0, s% split_merge_amr_metric_logT_weight)
+         end if
          ! A logarithmic coordinate requires positive optical-depth boundaries.
          if (metric_logtau_weight > 0d0) then
             if (tau_center <= 0d0 .or. is_bad(tau_center)) then
@@ -499,7 +514,11 @@
                   max(tiny(1d0), s% split_merge_amr_metric_min_delta_lntau))
             end if
 
-            inner_dx_baseline = metric_weight_sum/dble(max(1,nz_baseline))
+            if (independent_zoning) then
+               inner_dx_baseline = 1d0
+            else
+               inner_dx_baseline = metric_weight_sum/dble(max(1,nz_baseline))
+            end if
             outer_dx_baseline = inner_dx_baseline
             xmin = 0d0
             xmax = metric_weight_sum
@@ -772,8 +791,13 @@
             real(dp) :: component(3)
             integer :: i, ip
 
-            write(*,'(a,3(1x,es14.6))') 'split_merge metric weights logR logtau logT', &
-               metric_logR_weight, metric_logtau_weight, metric_logT_weight
+            if (independent_zoning) then
+               write(*,'(a,3(1x,es14.6))') 'split_merge metric targets logR logtau logT', &
+                  metric_logR_weight, metric_logtau_weight, metric_logT_weight
+            else
+               write(*,'(a,3(1x,es14.6))') 'split_merge metric weights logR logtau logT', &
+                  metric_logR_weight, metric_logtau_weight, metric_logT_weight
+            end if
             write(*,'(a,3(1x,es14.6))') 'split_merge metric ranges dlnR dlntau dlnT', &
                metric_delta_lnR, metric_delta_lntau, metric_delta_lnT
             write(*,'(a,1x,es14.6)') 'split_merge metric target', inner_dx_baseline
