@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+
+cp mod_dir/x00001000 restart_photo || exit 1
+
+date "+DATE: %Y-%m-%d%nTIME: %H:%M:%S"
+make run || exit 1
+date "+DATE: %Y-%m-%d%nTIME: %H:%M:%S"

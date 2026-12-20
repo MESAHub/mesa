@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+
+: "${MESA_DIR:?Set MESA_DIR to your MESA checkout}"
+
+# this provides the definition of do_one (run one part of test)
+# do_one [inlist] [output model] [LOGS directory]
+source "${MESA_DIR}/star/test_suite/test_suite_helpers" || exit 1
+
+date "+DATE: %Y-%m-%d%nTIME: %H:%M:%S"
+
+do_one inlist_pulses_header mod_dir/final.mod
+
+date "+DATE: %Y-%m-%d%nTIME: %H:%M:%S"
+
+echo 'finished'

@@ -1,0 +1,15 @@
+build/
+LOGS*/
+LNA/
+photos/
+png/
+.mesa_temp_cache/
+restart_photo
+*.log
+*.out
+*.err
+output.txt
+mod_dir/*
+!mod_dir/1142_2p5d5_BH30.mod
+!mod_dir/x00001000
+testhub.yml
