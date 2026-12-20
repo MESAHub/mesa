@@ -1363,7 +1363,8 @@
          area_ad = 4d0*pi*r1_ad*r1_ad
          rhs_ad = s% RSP2_Lsurf_factor*area_ad*clight*(crad*pow4(T_surf_ad))
 
-         scale = maxval(s% L_start(1:nz))
+         ! At startup the first step has not saved L_start or energy_start yet.
+         scale = max(1d0, maxval(abs(s% L(1:nz))))
          luminosity_resid_ad = (L1_ad - rhs_ad)/scale
       end subroutine rsp_lsurf_resid_for_star_LNA
 
@@ -1439,7 +1440,7 @@
          ! Use ordinary cell-center spacing next to an excised inner boundary.
          if (s% R_center > 0d0 .and. k == s% nz) &
             dm_bar = 0.5d0*(s% dm(k - 1) + s% dm(k))
-         scale = s% energy_start(k)*s% rho_start(k)
+         scale = max(1d0, abs(s% energy(k)*s% rho(k)))
          L_ad = wrap_L_00(s, k)
          r_ad = wrap_r_00(s, k)
          area_ad = 4d0*pi*pow2(r_ad)
