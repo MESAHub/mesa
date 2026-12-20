@@ -280,11 +280,15 @@
                return
             end if
 
-            if (s% use_fixed_vsurf_outer_BC) then
-               write(*,'(a)') &
-                  'star_LNA_set_initial_velocity is incompatible with use_fixed_vsurf_outer_BC.'
-               write(*,'(a)') &
-                  'The fixed surface velocity BC constrains the LNA surface velocity, so the requested scaling is undefined.'
+            if (s% star_LNA_kick_normalization /= 'surface' .and. s% star_LNA_kick_normalization /= 'peak') then
+               write(*,'(a)') "star_LNA_kick_normalization must be 'surface' or 'peak'."
+               ierr = -1
+               return
+            end if
+
+            if (s% use_fixed_vsurf_outer_BC .and. &
+                  (s% star_LNA_kick_normalization /= 'peak' .or. s% fixed_vsurf /= 0d0)) then
+               write(*,'(a)') "A fixed surface requires fixed_vsurf = 0 and star_LNA_kick_normalization = 'peak'."
                ierr = -1
                return
             end if
@@ -1894,7 +1898,7 @@
          call solve_star_LNA_contour(mtx%A, mtx%B, map%nvar_per_zone, kl, ku, &
             s% star_LNA_min_mode_frequency_uHz, star_LNA_contour_ceiling(s), &
             eta_min, s% star_LNA_max_abs_mode_eta, s% star_LNA_max_eigenvector_residual, &
-            modes, nroots, factors, op_err, velocity_slot)
+            modes, nroots, factors, op_err, velocity_slot, s% star_LNA_kick_normalization == 'peak')
          call system_clock(end_time)
          write(*,'(a,i0,a,i0)') 'star_LNA: contour candidates = ', nroots, ', band factorizations = ', factors
          if (clock_rate > 0) write(*,'(a,f0.4,a)') 'star_LNA: contour wall time = ', &
@@ -2910,6 +2914,7 @@
             s% star_LNA_kick_mode_3
          write(io,'(a,1x,1pe24.16)') '# star_LNA_kick_fraction_3', &
             s% star_LNA_kick_fraction_3
+         write(io,'(a,1x,a)') '# star_LNA_kick_normalization', trim(s% star_LNA_kick_normalization)
          write(io,'(a,1x,1pe24.16)') '# star_LNA_kick_vsurf_km_per_sec', &
             s% star_LNA_kick_vsurf_km_per_sec
          write(io,'(a)') '# mode and star_LNA_kick_mode_* start at one; control_mode_index starts at zero'
@@ -3042,7 +3047,7 @@
 
          active_fraction_sum = s% star_LNA_kick_fraction_1
          call add_star_LNA_kick_component( &
-            map, mode_vectors, s% star_LNA_kick_mode_1, &
+            s, map, mode_vectors, s% star_LNA_kick_mode_1, &
             s% star_LNA_kick_fraction_1, kick_eigenvector, ierr)
          if (ierr /= 0) then
             deallocate(kick_eigenvector)
@@ -3052,7 +3057,7 @@
          if (s% star_LNA_kick_mode_2 > 0 .and. s% star_LNA_kick_fraction_2 > 0d0) then
             active_fraction_sum = active_fraction_sum + s% star_LNA_kick_fraction_2
             call add_star_LNA_kick_component( &
-               map, mode_vectors, s% star_LNA_kick_mode_2, &
+               s, map, mode_vectors, s% star_LNA_kick_mode_2, &
                s% star_LNA_kick_fraction_2, kick_eigenvector, ierr)
             if (ierr /= 0) then
                deallocate(kick_eigenvector)
@@ -3063,7 +3068,7 @@
          if (s% star_LNA_kick_mode_3 > 0 .and. s% star_LNA_kick_fraction_3 > 0d0) then
             active_fraction_sum = active_fraction_sum + s% star_LNA_kick_fraction_3
             call add_star_LNA_kick_component( &
-               map, mode_vectors, s% star_LNA_kick_mode_3, &
+               s, map, mode_vectors, s% star_LNA_kick_mode_3, &
                s% star_LNA_kick_fraction_3, kick_eigenvector, ierr)
             if (ierr /= 0) then
                deallocate(kick_eigenvector)
@@ -3103,44 +3108,39 @@
                s% star_LNA_kick_fraction_1, s% star_LNA_kick_fraction_2, &
                s% star_LNA_kick_fraction_3, &
                ', period_days = ', period_days, &
-               ', surface_kick_km_per_sec = ', s% star_LNA_kick_vsurf_km_per_sec
+               ', ' // trim(s% star_LNA_kick_normalization) // '_kick_km_per_sec = ', s% star_LNA_kick_vsurf_km_per_sec
          end if
 
          deallocate(kick_eigenvector)
       end subroutine set_star_LNA_initial_velocity
 
 
-      subroutine add_star_LNA_kick_component(map, mode_vectors, mode, fraction, kick_eigenvector, ierr)
+      subroutine add_star_LNA_kick_component(s, map, mode_vectors, mode, fraction, kick_eigenvector, ierr)
+         type(star_info), pointer :: s
          type(star_LNA_var_map), intent(in) :: map
          complex(dp), intent(in) :: mode_vectors(:,:)
          integer, intent(in) :: mode
          real(dp), intent(in) :: fraction
          complex(dp), intent(inout) :: kick_eigenvector(:)
          integer, intent(out) :: ierr
-         integer :: k, col_velocity, velocity_var
-         real(dp) :: surf_amp
-         complex(dp) :: phase, velocity, surf_velocity
+         integer :: slot, stride, pivot
+         complex(dp) :: anchor
 
          ierr = 0
          if (fraction == 0d0) return
-         velocity_var = velocity_var_for_star_LNA(map)
-
-         surf_velocity = star_LNA_eigen_component(map, mode_vectors(:, mode), 1, velocity_var)
-         surf_amp = abs(surf_velocity)
-         if (surf_amp <= 1d-99) then
-            write(*,'(a,i0)') &
-               'star_LNA selected kick mode has zero surface velocity amplitude: ', mode
-            ierr = -1
-            return
-         end if
-
-         phase = surf_velocity/surf_amp
-         do k = 1, map%nz
-            velocity = star_LNA_eigen_component(map, mode_vectors(:, mode), k, velocity_var)
-            col_velocity = matrix_index(map, k, velocity_var)
-            kick_eigenvector(col_velocity) = &
-               kick_eigenvector(col_velocity) + fraction*velocity/(phase*surf_amp)
-         end do
+         slot = var_slot(map, velocity_var_for_star_LNA(map))
+         stride = map%nvar_per_zone
+         associate (velocity => mode_vectors(slot::stride,mode), kick => kick_eigenvector(slot::stride))
+            pivot = 1
+            if (s% star_LNA_kick_normalization == 'peak') pivot = maxloc(abs(velocity),dim=1)
+            anchor = velocity(pivot)
+            if (abs(anchor) <= 1d-99 .or. is_bad(abs(anchor))) then
+               write(*,'(a,i0)') 'star_LNA cannot normalize the velocity of kick mode ', mode
+               ierr = -1
+               return
+            end if
+            kick = kick + fraction*velocity/anchor
+         end associate
       end subroutine add_star_LNA_kick_component
 
 
@@ -3149,23 +3149,28 @@
          type(star_LNA_var_map), intent(in) :: map
          complex(dp), intent(in) :: eigenvector(:)
          integer, intent(out) :: ierr
-         integer :: k, max_k, max_v_div_cs_k, velocity_var
-         real(dp) :: kick_cms, surf_amp, max_abs_v, max_v_div_cs, v_div_cs, velocity
-         complex(dp) :: surf_v, phase, dv
+         integer :: k, max_k, max_v_div_cs_k, velocity_var, slot
+         real(dp) :: kick_cms, amplitude, max_abs_v, max_v_div_cs, v_div_cs, velocity
+         complex(dp) :: phase, dv
 
          ierr = 0
          kick_cms = 1d5*s% star_LNA_kick_vsurf_km_per_sec
          velocity_var = velocity_var_for_star_LNA(map)
-         surf_v = star_LNA_eigen_component(map, eigenvector, 1, velocity_var)
-         surf_amp = abs(surf_v)
-         if (surf_amp <= 1d-99) then
-            write(*,'(a)') &
-               'star_LNA combined kick has zero surface velocity amplitude.'
+         slot = var_slot(map, velocity_var)
+         phase = 1d0
+         if (s% star_LNA_kick_normalization == 'peak') then
+            ! The real mixture can peak in a different zone from any individual mode.
+            amplitude = maxval(abs(real(eigenvector(slot::map%nvar_per_zone),dp)))
+         else
+            amplitude = abs(eigenvector(slot))
+            if (amplitude > 1d-99) phase = eigenvector(slot)/amplitude
+         end if
+         if (amplitude <= 1d-99 .or. is_bad(amplitude)) then
+            write(*,'(a)') 'star_LNA cannot normalize the combined velocity kick.'
             ierr = -1
             return
          end if
 
-         phase = surf_v/surf_amp
          if (s% v_flag) s% v_center = 0d0
          max_k = 1
          max_v_div_cs_k = 1
@@ -3174,7 +3179,7 @@
          do k = 1, s% nz
             if (k <= map%nz) then
                dv = star_LNA_eigen_component(map, eigenvector, k, velocity_var)/phase
-               velocity = kick_cms*dble(dv)/surf_amp
+               velocity = kick_cms*dble(dv)/amplitude
             else
                velocity = 0d0
             end if
@@ -3671,6 +3676,7 @@
             trim(var_name(velocity_var))
          write(io,'(a,1x,1pe24.16)') '# sigma_real', sigma_re
          write(io,'(a,1x,1pe24.16)') '# sigma_imag', sigma_im
+         write(io,'(a,1x,a)') '# star_LNA_kick_normalization', trim(s% star_LNA_kick_normalization)
          write(io,'(a,1x,1pe24.16)') '# star_LNA_kick_vsurf_km_per_sec', &
             s% star_LNA_kick_vsurf_km_per_sec
          write(io,'(a,1x,i0)') '# star_LNA_kick_mode_1', s% star_LNA_kick_mode_1
@@ -3777,6 +3783,7 @@
          write(io,'(a,1x,i0)') '# eigen_index', eigen_index
          write(io,'(a,1x,1pe24.16)') '# sigma_real', sigma_re
          write(io,'(a,1x,1pe24.16)') '# sigma_imag', sigma_im
+         write(io,'(a,1x,a)') '# star_LNA_kick_normalization', trim(s% star_LNA_kick_normalization)
          write(io,'(a,1x,1pe24.16)') '# star_LNA_kick_vsurf_km_per_sec', &
             s% star_LNA_kick_vsurf_km_per_sec
          write(io,'(a,1x,i0)') '# star_LNA_kick_mode_1', s% star_LNA_kick_mode_1

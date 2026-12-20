@@ -75,6 +75,7 @@
          logical :: star_LNA_write_eigenfunctions
          logical :: star_LNA_write_work_integrals
          logical :: star_LNA_set_initial_velocity
+         character(32) :: star_LNA_kick_normalization
          real(dp) :: star_LNA_kick_vsurf_km_per_sec
          integer :: star_LNA_mode_for_period
          integer :: star_LNA_kick_mode_1, star_LNA_kick_mode_2, star_LNA_kick_mode_3

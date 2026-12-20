@@ -453,7 +453,7 @@
     star_LNA_output_directory, star_LNA_output_file_prefix, &
     star_LNA_write_matrix_summary, star_LNA_write_period_growth, star_LNA_write_raw_modes, &
     star_LNA_write_eigenfunctions, star_LNA_write_work_integrals, &
-    star_LNA_set_initial_velocity, star_LNA_kick_vsurf_km_per_sec, &
+    star_LNA_set_initial_velocity, star_LNA_kick_normalization, star_LNA_kick_vsurf_km_per_sec, &
     star_LNA_mode_for_period, star_LNA_kick_mode_1, star_LNA_kick_mode_2, star_LNA_kick_mode_3, &
     star_LNA_kick_fraction_1, star_LNA_kick_fraction_2, star_LNA_kick_fraction_3, star_LNA_solver, &
     star_LNA_include_tdc, star_LNA_include_rsp2, star_LNA_perturb_convective_flux, &
@@ -2232,6 +2232,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  s% star_LNA_write_eigenfunctions = star_LNA_write_eigenfunctions
  s% star_LNA_write_work_integrals = star_LNA_write_work_integrals
  s% star_LNA_set_initial_velocity = star_LNA_set_initial_velocity
+ s% star_LNA_kick_normalization = star_LNA_kick_normalization
  s% star_LNA_kick_vsurf_km_per_sec = star_LNA_kick_vsurf_km_per_sec
  s% star_LNA_mode_for_period = star_LNA_mode_for_period
  s% star_LNA_kick_mode_1 = star_LNA_kick_mode_1
@@ -3982,6 +3983,7 @@ solver_test_partials_sink_name = s% solver_test_partials_sink_name
  star_LNA_write_eigenfunctions = s% star_LNA_write_eigenfunctions
  star_LNA_write_work_integrals = s% star_LNA_write_work_integrals
  star_LNA_set_initial_velocity = s% star_LNA_set_initial_velocity
+ star_LNA_kick_normalization = s% star_LNA_kick_normalization
  star_LNA_kick_vsurf_km_per_sec = s% star_LNA_kick_vsurf_km_per_sec
  star_LNA_mode_for_period = s% star_LNA_mode_for_period
  star_LNA_kick_mode_1 = s% star_LNA_kick_mode_1

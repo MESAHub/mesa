@@ -41,6 +41,8 @@ def read_lna_table(filename):
         values = np.loadtxt(stream, ndmin=2)
     if values.shape[1] != len(fields):
         raise ValueError(f"Unexpected columns in {filename}")
+    # Files written before peak normalization always used the surface.
+    header.setdefault("star_LNA_kick_normalization", "surface")
     return np.rec.fromarrays(values.T, names=fields), header
 
 
@@ -96,18 +98,24 @@ def load_modes():
 def velocity_kick(modes, components, header):
     """Match add_star_LNA_kick_component and set_star_LNA_velocity_from_eigenvector."""
     # re_v and im_v store the active variable, either face v or cell u.
+    normalization = header.get("star_LNA_kick_normalization", "surface")
+    if normalization not in ("surface", "peak"):
+        raise ValueError(f"Unknown kick normalization {normalization}")
     combined = np.zeros(int(header["nz"]), dtype=complex)
     for mode, weight in components:
         data = modes[mode]
         velocity = data.re_v + 1j * data.im_v
-        if abs(velocity[0]) <= 1e-99:
-            raise ValueError(f"Zero surface velocity in mode {mode}")
-        combined += weight * (velocity / velocity[0])
+        k = np.argmax(np.abs(velocity)) if normalization == "peak" else 0
+        if abs(velocity[k]) <= 1e-99:
+            raise ValueError(f"Zero {normalization} velocity in mode {mode}")
+        combined += weight * (velocity / velocity[k])
     combined /= sum(weight for _, weight in components)
-    if not np.isfinite(combined).all() or abs(combined[0]) <= 1e-99:
+    # Peak sets the amplitude of the real kick after aligning the individual modes.
+    scale = np.max(np.abs(combined.real)) if normalization == "peak" else combined[0]
+    if not np.isfinite(combined).all() or abs(scale) <= 1e-99:
         raise ValueError("Invalid combined kick eigenfunction")
 
-    combined /= combined[0]
+    combined /= scale
     # MESA zeros the velocity below an LNA envelope cut.
     kick = np.zeros(int(header["model_nz"]))
     kick[: len(combined)] = (
@@ -248,7 +256,7 @@ def plot_history(history, kick_model):
 
 
 def plot_kick_profile(
-    kick_model, kick, phase, variable, components, logT, profiles, history
+    kick_model, kick, phase, variable, components, logT, profiles, history, normalization
 ):
     location = "cell" if variable == "u" else "face"
     coord = logT if logT is not None else np.arange(1, len(kick) + 1)
@@ -280,13 +288,14 @@ def plot_kick_profile(
         if len(axis.get_legend_handles_labels()[0]) > 1:
             axis.legend(frameon=False)
 
-    # Phase of the same surface-normalized velocity used in the kick.
     axes[1, 0].plot(coord[: len(phase)], phase / np.pi, color="#6a3d9a")
     axes[1, 0].axhline(0, color="0.75", linewidth=0.8, zorder=0)
     axes[1, 0].set(
         xlabel=xlabel,
         ylabel=r"Phase ($\pi$ rad)",
-        title="Velocity phase relative to the surface",
+        title="Velocity phase relative to the surface"
+        if normalization == "surface"
+        else "Velocity phase after aligning each mode at its peak",
     )
 
     # The target history row precedes assignment. The next row is already evolved.
@@ -416,7 +425,7 @@ def plot_mode_quality(records, variable):
 
 
 def write_diagnostics(
-    history, kick_model, kick, variable, components, logT, profiles, records
+    history, kick_model, kick, variable, components, logT, profiles, records, normalization
 ):
     i = np.flatnonzero(history.model_number == kick_model)[0]
     peak = np.argmax(np.abs(kick))
@@ -425,6 +434,7 @@ def write_diagnostics(
         "=========================",
         "",
         f"kick model: {kick_model}",
+        f"kick normalization: {normalization}",
         f"velocity variable: {variable} ({'cell' if variable == 'u' else 'face'})",
         "one-based modes and relative weights: "
         + ", ".join(f"{mode} ({weight:g})" for mode, weight in components),
@@ -506,6 +516,7 @@ def main():
     kick_model = read_integer_control("star_LNA_model_number")
     table, header, modes, components, variable = load_modes()
     kick, phase = velocity_kick(modes, components, header)
+    normalization = header["star_LNA_kick_normalization"]
     history = read_history()
     if kick_model not in history.model_number:
         raise ValueError(f"Kick model {kick_model} is absent from history.data")
@@ -525,11 +536,11 @@ def main():
 
     plot_history(history, kick_model)
     plot_kick_profile(
-        kick_model, kick, phase, variable, components, logT, profiles, history
+        kick_model, kick, phase, variable, components, logT, profiles, history, normalization
     )
     plot_mode_quality(records, variable)
     write_diagnostics(
-        history, kick_model, kick, variable, components, logT, profiles, records
+        history, kick_model, kick, variable, components, logT, profiles, records, normalization
     )
 
 

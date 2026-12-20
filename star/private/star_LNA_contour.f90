@@ -41,12 +41,13 @@
       ! Count roots of det(A - sigma*B) on two padded contours. Only expose a
       ! frequency-ordered list after checking both sets of eigenpairs.
       subroutine solve_star_LNA_contour(A, B, nv, kl, ku, fmin, fmax, eta_min, eta_max, &
-            tolerance, modes, count, factors, ierr, velocity_slot)
+            tolerance, modes, count, factors, ierr, velocity_slot, peak_velocity)
          real(dp), intent(in) :: A(:,:), B(:,:), fmin, fmax, eta_min, eta_max, tolerance
          integer, intent(in) :: nv, kl, ku
          type(contour_mode), allocatable, intent(out) :: modes(:)
          integer, intent(out) :: count, factors, ierr
          integer, intent(in), optional :: velocity_slot
+         logical, intent(in), optional :: peak_velocity
          integer :: n, ld, i, iv
          integer, allocatable :: ipiv(:)
          logical, allocatable :: fixed_zero(:)
@@ -481,15 +482,23 @@
          logical function same_velocity(left, right)
             type(contour_mode), intent(in) :: left, right
             complex(dp) :: v, w
-            integer :: j
+            integer :: j, pivot
 
-            ! The slot scale cancels in v(k)/v(1). Only a kick needs this normalization.
+            ! The slot scale cancels. Both passes must agree on the phase reference.
             same_velocity = .false.
-            if (min(abs(left%x(iv)),abs(right%x(iv))) <= tiny(1d0)) return
-            if (min(abs(left%x(iv)),abs(right%x(iv)))*scale(iv) <= 1d-99) return
+            pivot = iv
+            if (present(peak_velocity)) then
+               if (peak_velocity) then
+                  j = maxloc(abs(left%x(iv::nv)),dim=1)
+                  if (j /= maxloc(abs(right%x(iv::nv)),dim=1)) return
+                  pivot = iv + (j-1)*nv
+               end if
+            end if
+            if (min(abs(left%x(pivot)),abs(right%x(pivot))) <= tiny(1d0)) return
+            if (min(abs(left%x(pivot)),abs(right%x(pivot)))*scale(iv) <= 1d-99) return
             do j = iv, n, nv
-               v = left%x(j)/left%x(iv)
-               w = right%x(j)/right%x(iv)
+               v = left%x(j)/left%x(pivot)
+               w = right%x(j)/right%x(pivot)
                if (.not. (abs(v-w) <= 1d-6*max(1d0,abs(v),abs(w)))) return
             end do
             same_velocity = .true.

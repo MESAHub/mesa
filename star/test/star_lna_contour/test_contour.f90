@@ -30,6 +30,7 @@ program test_contour
    c(3:4,3:4) = a(1:2,1:2)
    d(3:4,3:4) = b(1:2,1:2)
    call check('fixed surface', c, d, 2, 1, 1, 0.5d0, 1.5d0, [(0.03d0,1d0)], 1, 1)
+   call check('peak kick', c, d, 2, 1, 1, 0.5d0, 1.5d0, [(0.03d0,1d0)], 1, 1)
    call check('zero row', 0d0*a, 0d0*b, 3, 2, 1, 0.5d0, 1.5d0, [(0.03d0,1d0)], -1)
    a(1,1) = ieee_value(0d0,ieee_quiet_nan)
    call check('NaN coefficient', a, b, 3, 2, 1, 0.5d0, 1.5d0, [(0.03d0,1d0)], -1)
@@ -85,7 +86,8 @@ contains
       complex(dp) :: defect(size(a,1))
 
       ! A negative expected count requires rejection without partial results.
-      call solve_star_LNA_contour(a,b,nv,kl,ku,lo,hi,-5d0,100d0,1d-8,modes,count,factors,ierr,velocity_slot)
+      call solve_star_LNA_contour(a,b,nv,kl,ku,lo,hi,-5d0,100d0,1d-8,modes,count,factors,ierr, &
+                                  velocity_slot, label == 'peak kick')
       write(*,'(a18,3i8)',advance='no') label, ierr, count, factors
       if (expected < 0) then
          if (ierr == 0 .or. count /= 0) error stop 'unsafe acceptance'
@@ -94,9 +96,9 @@ contains
       end if
       if (ierr /= 0 .or. count /= expected) error stop 'wrong count'
       if (present(velocity_slot)) then
-         if (modes(1)%velocity_ok .neqv. (label == 'surface kick')) error stop 'wrong velocity flag'
+         if (modes(1)%velocity_ok .neqv. (label == 'surface kick' .or. label == 'peak kick')) error stop 'wrong velocity flag'
       end if
-      if (label == 'fixed surface') then
+      if (label == 'fixed surface' .or. label == 'peak kick') then
          if (any(modes(1)%x(:2) /= 0d0) .or. abs(modes(1)%x(3)) == 0d0) error stop 'bad fixed surface'
       end if
       error = 0d0

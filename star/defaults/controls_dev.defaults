@@ -343,17 +343,22 @@
       ! selected by star_LNA_mode_for_period is copied into rsp_period/RSP2_period.
       ! Requires v_flag or u_flag. If ``star_LNA_T_inner`` restricts the
       ! domain, the kick sets the velocity below the selected envelope to zero.
-      ! Incompatible with use_fixed_vsurf_outer_BC, which constrains the
-      ! surface velocity used to normalize the kick.
+      ! A fixed zero surface velocity requires peak normalization.
+      !
+      ! star_LNA_kick_normalization
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! 'surface' (default) sets the signed velocity at k = 1. Each mode
+      ! must have nonzero complex velocity there.
+      ! 'peak' sets the largest absolute velocity in the active envelope.
+      ! Normalize each mode by its complex velocity at the first maximum
+      ! of its magnitude. Combine the modes, take the real part and scale
+      ! by its maximum absolute value. A surface node remains zero.
       !
       ! star_LNA_kick_vsurf_km_per_sec
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-      ! Surface velocity amplitude for the optional kick, in km/s. Each selected
-      ! eigenfunction is converted to an RSP real velocity profile from
-      ! the displacement eigenfunction, normalized to positive unit surface
-      ! displacement. The final sum is scaled so the active surface velocity is
-      ! 1d5*star_LNA_kick_vsurf_km_per_sec in cgs units. star_LNA prints the
-      ! maximum velocity and velocity/csound after applying the kick.
+      ! Signed velocity amplitude in km/s at the surface or peak, as
+      ! selected by star_LNA_kick_normalization. Negative values reverse
+      ! the profile. Zero sets all velocities to zero.
       !
       ! star_LNA_mode_for_period
       ! ~~~~~~~~~~~~~~~~~~~~~~~~
@@ -372,7 +377,7 @@
       ! star_LNA_kick_fraction_3
       ! ~~~~~~~~~~~~~~~~~~~~~~~~
       ! Relative weights for the kick components, normalized by their sum.
-      ! The surface amplitude is set by star_LNA_kick_vsurf_km_per_sec.
+      ! The amplitude is set by star_LNA_kick_vsurf_km_per_sec.
       !
       ! star_LNA_solver
       ! ~~~~~~~~~~~~~~~
@@ -471,6 +476,7 @@
     star_LNA_write_eigenfunctions = .true.
     star_LNA_write_work_integrals = .true.
     star_LNA_set_initial_velocity = .false.
+    star_LNA_kick_normalization = 'surface'
     star_LNA_kick_vsurf_km_per_sec = 1d0
     star_LNA_mode_for_period = 0
     star_LNA_kick_mode_1 = 1
