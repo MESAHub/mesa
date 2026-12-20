@@ -192,6 +192,8 @@
          end subroutine logdet_delta
 
 
+         ! For the root count and power sums, see Delves and Lyness (1967),
+         ! Math. Comp. 21, 543, https://doi.org/10.1090/S0025-5718-1967-0228165-4
          subroutine contour_moments(lo, hi, emin, emax, order, h, nroots, m, center, pole, ierr)
             real(dp), intent(in) :: lo, hi, emin, emax, h
             integer, intent(in) :: order

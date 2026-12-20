@@ -390,7 +390,10 @@
       ! eigenvectors of the reduced equations.
       !
       ! 'contour' (default) searches the full banded equations within the specified
-      ! frequency range. Set star_LNA_max_abs_mode_eta > 0. If the count or
+      ! frequency range. It locates eigenvalues using the contour integrals of
+      ! `Delves and Lyness (1967) <https://doi.org/10.1090/S0025-5718-1967-0228165-4>`_
+      ! and recovers eigenvectors by shifted inverse iteration.
+      ! Set star_LNA_max_abs_mode_eta > 0. If the count or
       ! modes are uncertain, too few pass selection, or raw modes are needed,
       ! use the reduced 'inverse_iteration' solve before writing or kicking.
       ! All options use the same growth cuts and user residual limit.
