@@ -68,22 +68,9 @@ contains
     real(dp), intent(out)      :: dlnP_dlnkap
     integer, intent(out)       :: ierr
 
-    real(dp), parameter :: DLNTEFF = 1.E-4_dp
-
     real(dp) :: g
-    real(dp) :: lnTeff
-    real(dp) :: lnTeff_p
-    real(dp) :: lnTeff_m
-    real(dp) :: lnT_p
-    real(dp) :: lnT_m
-    real(dp) :: lnP_p
-    real(dp) :: lnP_m
-    integer  :: ierr_p
-    integer  :: ierr_m
-    real(dp) :: dlnTeff_dlnR
-    real(dp) :: dlnTeff_dL
-    real(dp) :: dlnT_dlnTeff
-    real(dp) :: dlnP_dlnTeff
+    real(dp) :: y(3)
+    integer  :: num_vars
 
     ierr = 0
 
@@ -98,92 +85,44 @@ contains
 
     g = cgrav*M/(R*R)
 
-    ! Perform the necessary evaluations
+    ! Integrate lnP and, when requested, its partials with respect to lnTeff and lng.
+
+    num_vars = merge(1, 3, skip_partials)
+    call eval_data( &
+         tau_surf, Teff, g, &
+         T_tau_id, eos_proc, kap_proc, errtol, max_steps, &
+         lnT, y(:num_vars), ierr)
+
+    if (ierr /= 0) then
+       write(*,*) 'atm: Call to eval_data failed in atm_t_tau_varying'
+       return
+    end if
+
+    lnP = y(1)
+    dlnT_dlnM = 0._dp
+    dlnT_dlnkap = 0._dp
+    dlnP_dlnkap = 0._dp
 
     if (skip_partials) then
 
        ! No partial evaluation required
 
-       call eval_data( &
-            tau_surf, Teff, g, &
-            T_tau_id, eos_proc, kap_proc, errtol, max_steps, &
-            lnT, lnP, ierr)
-
-       if (ierr /= 0) then
-          write(*,*) 'atm: Call to eval_data failed in atm_t_tau_varying'
-          return
-       end if
-
        dlnT_dL = 0._dp
        dlnT_dlnR = 0._dp
-       dlnT_dlnM = 0._dp
-       dlnT_dlnkap = 0._dp
-
        dlnP_dL = 0._dp
        dlnP_dlnR = 0._dp
        dlnP_dlnM = 0._dp
-       dlnP_dlnkap = 0._dp
 
     else
 
-       ! Partials required, use finite differencing in Teff (we could
-       ! in principle get dlnT_dlnTeff from the T-tau relation, but
-       ! for consistency with dln_dlnTeff we use the same finite
-       ! differencing)
-
-       lnTeff = log(Teff)
-
-       lnTeff_p = lnTeff + DLNTEFF
-       lnTeff_m = lnTeff - DLNTEFF
-
-       !$OMP SECTIONS
-
-       !$OMP SECTION
-
-       call eval_data( &
-            tau_surf, exp(lnTeff), g, &
-            T_tau_id, eos_proc, kap_proc, errtol, max_steps, &
-            lnT, lnP, ierr)
-
-       !$OMP SECTION
-
-       call eval_data( &
-            tau_surf, exp(lnTeff_p), g, &
-            T_tau_id, eos_proc, kap_proc, errtol, max_steps, &
-            lnT_p, lnP_p, ierr_p)
-
-       !$OMP SECTION
-
-       call eval_data( &
-            tau_surf, exp(lnTeff_m), g, &
-            T_tau_id, eos_proc, kap_proc, errtol, max_steps, &
-            lnT_m, lnP_m, ierr_m)
-
-       !$OMP END SECTIONS
-
-       if (ierr_p /= 0) ierr = ierr_p
-       if (ierr_m /= 0) ierr = ierr_m
-       if (ierr /= 0) then
-          write(*,*) 'Call to eval_data failed in atm_t_tau_varying_opacity'
-          return
-       end if
-
        ! Set up the partials
+       ! At fixed optical depth T scales with Teff. Gravity scales with M/R^2.
 
-       dlnTeff_dlnR = -0.5_dp
-       dlnTeff_dL = 0.25_dp/L
-
-       dlnT_dlnTeff = (lnT_p - lnT_m) / (lnTeff_p - lnTeff_m)
-       dlnT_dL = dlnT_dlnTeff*dlnTeff_dL
-       dlnT_dlnR = dlnT_dlnTeff*dlnTeff_dlnR
-       dlnT_dlnM = 0._dp
-       dlnT_dlnkap = 0._dp
-
-       dlnP_dlnTeff = (lnP_p - lnP_m) / (lnTeff_p - lnTeff_m)
-       dlnP_dL = dlnP_dlnTeff*dlnTeff_dL
-       dlnP_dlnR = dlnP_dlnTeff*dlnTeff_dlnR
-       dlnP_dlnM = 0._dp
-       dlnP_dlnkap = 0._dp
+       dlnT_dL = 0.25_dp/L
+       dlnT_dlnR = -0.5_dp
+       dlnP_dL = y(2)*dlnT_dL
+       dlnP_dlnR = y(2)*dlnT_dlnR - 2._dp*y(3)
+       dlnP_dlnM = y(3)
 
     end if
 
@@ -197,7 +136,7 @@ contains
   subroutine eval_data( &
        tau_surf, Teff, g, &
        T_tau_id, eos_proc, kap_proc, errtol, max_steps, &
-       lnT, lnP, ierr)
+       lnT, y_ary, ierr)
 
     use atm_def, only: atm_eos_iface, atm_kap_iface
 
@@ -210,7 +149,7 @@ contains
     real(dp), intent(in)       :: errtol
     integer, intent(in)        :: max_steps
     real(dp), intent(out)      :: lnT
-    real(dp), intent(out)      :: lnP
+    real(dp), intent(out)      :: y_ary(:)
     integer, intent(out)       :: ierr
 
     real(dp), parameter :: TAU_OUTER_FACTOR = 1.E-5_dp
@@ -231,7 +170,7 @@ contains
        call eval_data_try( &
             tau_surf, Teff, g, tau_outer_curr, &
             T_tau_id, eos_proc, kap_proc, errtol_curr, max_steps, &
-            lnT, lnP, ierr)
+            lnT, y_ary, ierr)
        if (ierr == 0) exit try_loop
 
        tau_outer_curr = tau_outer_curr*TRY_SCALE
@@ -247,7 +186,7 @@ contains
   subroutine eval_data_try( &
        tau_surf, Teff, g, tau_outer, &
        T_tau_id, eos_proc, kap_proc, errtol, max_steps, &
-       lnT, lnP, ierr)
+       lnT, y_ary, ierr)
 
     use eos_lib, only: radiation_pressure
     use atm_def, only: atm_eos_iface, atm_kap_iface
@@ -264,10 +203,10 @@ contains
     real(dp), intent(in)       :: errtol
     integer, intent(in)        :: max_steps
     real(dp), intent(out)      :: lnT
-    real(dp), intent(out)      :: lnP
+    real(dp), target, intent(out) :: y_ary(:)
     integer, intent(out)       :: ierr
 
-    integer, parameter :: NUM_VARS = 1
+    integer :: num_vars
     integer, parameter :: NRDENS = 0
     integer, parameter :: LRPAR = 0
     integer, parameter :: LIPAR = 0
@@ -284,26 +223,25 @@ contains
     integer, pointer  :: iwork(:)
     real(dp), target  :: rpar_ary(LRPAR)
     integer, target   :: ipar_ary(LIPAR)
-    real(dp), target  :: y_ary(NUM_VARS)
     real(dp), pointer :: rpar(:)
     integer, pointer  :: ipar(:)
     real(dp), pointer :: y(:)
-    real(dp)          :: lnTeff
     real(dp)          :: T_outer
     real(dp)          :: Pgas_outer
     real(dp)          :: P_outer
     real(dp)          :: lntau_outer
     real(dp)          :: lntau_surf
     real(dp)          :: dlntau
-    real(dp)          :: rtol(NUM_VARS)
-    real(dp)          :: atol(NUM_VARS)
+    real(dp)          :: rtol(size(y_ary))
+    real(dp)          :: atol(size(y_ary))
     integer           :: idid
 
     ierr = 0
 
     ! Allocate work arrays for the integrator
 
-    call dopri5_work_sizes(NUM_VARS, NRDENS, liwork, lwork)
+    num_vars = size(y_ary)
+    call dopri5_work_sizes(num_vars, NRDENS, liwork, lwork)
     allocate(work(lwork), iwork(liwork), stat=ierr)
     if (ierr /= 0) then
        write(*,*) 'allocate failed in eval_data_try'
@@ -323,8 +261,6 @@ contains
     ! Set values at the outer boundary (y(1) = lnP; estimate
     ! Pgas from low-density ideal gas law)
 
-    lnTeff = log(Teff)
-
     call eval_T_tau(T_tau_id, tau_outer, Teff, lnT, ierr)
     if (ierr /= 0) then
        write(*,*) 'atm: Call to eval_T_tau failed in eval_data_try'
@@ -334,9 +270,12 @@ contains
     T_outer = exp(lnT)
     Pgas_outer = cgas*RHO_OUTER*T_outer
     P_outer = Pgas_outer + radiation_pressure(T_outer)
-    lnP = log(P_outer)
-
-    y(1) = lnP
+    y(1) = log(P_outer)
+    if (num_vars > 1) then
+       ! At fixed outer density Pgas scales with T and Prad with T^4.
+       y(2) = (Pgas_outer + 4._dp*radiation_pressure(T_outer))/P_outer
+       y(3) = 0._dp
+    end if
 
     ! Integrate inward from tau_outer to tau_surf
 
@@ -349,7 +288,7 @@ contains
     atol = errtol
 
     call dopri5( &
-         NUM_VARS, eval_fcn, lntau_outer, y, lntau_surf, &
+         num_vars, eval_fcn, lntau_outer, y, lntau_surf, &
          dlntau, DLNTAU_MAX, max_steps, &
          rtol, atol, 1, &
          eval_solout, IOUT, &
@@ -362,9 +301,7 @@ contains
        return
     end if
 
-    ! Store the final pressure and temperature
-
-    lnP = y(1)
+    ! Store the final temperature. The integrator returns lnP in y(1).
 
     call eval_T_tau(T_tau_id, tau_surf, Teff, lnT, ierr)
     if (ierr /= 0) then
@@ -382,7 +319,8 @@ contains
 
     subroutine eval_fcn(n, x, h, y, f, lr, rpar, li, ipar, ierr)
 
-      use eos_def, only: num_eos_basic_results
+      use auto_diff
+      use eos_def, only: num_eos_basic_results, i_chiRho, i_chiT
       use atm_T_tau_relations, only: eval_T_tau
 
       integer, intent(in) :: n, lr, li
@@ -403,6 +341,7 @@ contains
       real(dp) :: kap
       real(dp) :: dlnkap_dlnRho
       real(dp) :: dlnkap_dlnT
+      type(auto_diff_real_2var_order1) :: lnP_ad, lnT_ad, lnRho_ad, kap_ad, g_ad, rhs
 
       ierr = 0
 
@@ -441,9 +380,22 @@ contains
        end if
 
       ! Set up the rhs for the hydrostatic eqm equation
-       ! dlnP/dlntau = tau*g/P*kappa
+      ! dlnP/dlntau = tau*g/(kap*P)
 
-       f(1) = tau*g/(kap*exp(lnP))
+      if (n == 1) then
+         f(1) = tau*g/(kap*exp(lnP))
+         return
+      end if
+
+      lnP_ad = auto_diff_real_2var_order1(lnP, y(2), y(3))
+      lnT_ad = auto_diff_real_2var_order1(lnT, 1._dp, 0._dp)
+      g_ad = auto_diff_real_2var_order1(g, 0._dp, g)
+
+      ! Invert dlnP = chiRho*dlnRho + chiT*dlnT at fixed composition.
+      lnRho_ad = make_binop(lnP_ad, lnT_ad, lnRho, 1._dp/res(i_chiRho), -res(i_chiT)/res(i_chiRho))
+      kap_ad = make_binop(lnRho_ad, lnT_ad, kap, kap*dlnkap_dlnRho, kap*dlnkap_dlnT)
+      rhs = tau*g_ad/(kap_ad*exp(lnP_ad))
+      f = [rhs%val, rhs%d1val1, rhs%d1val2]
 
       return
 
