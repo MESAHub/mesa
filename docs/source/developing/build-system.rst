@@ -2,7 +2,9 @@
 Build system
 ============
 
-*This page documents the MESA build system. It is only relevant if you want to modify the build system, or use some of the MESA modules outside of MESA. For building MESA itself without modifications to the build system, see* :ref:`installation:Installing MESA`.
+This page describes how to set build options, modify the build system,
+and use MESA modules outside MESA. For installation instructions, see
+:ref:`installation:Installing MESA`.
 
 The MESA build system uses ``make``, with some additional (shell) scripts. All relevant files can be found in the ``make`` subfolder, except for the main ``Makefile`` in the repository root, and the module specific make files (see :ref:`developing/build-system:Module build configuration`).
 
@@ -17,18 +19,68 @@ The build system exposes several options to control the build process. If you wa
 
 .. warning::
 
-   If you change any of these options, make sure the clean the build outputs with `make clean`. Otherwise the change to the option may not apply at all, or even causing a weird hybrid build.
+   Run ``make clean`` before rebuilding with different options. Otherwise
+   ``make`` may reuse files compiled with the previous settings.
 
 * **BUILD_DIR**: Where all compiled files will end up, default is ``build``. The output from each module's build will be in a subfolder with the module's name.
 * **COMPILER**: Which compiler to use. Supported options are ``gfortran`` (default).
 * **PROFILE**: Which set of compiler flags to use, mostly to control optimizations. Supported options are ``release`` (enable optimizations), ``release-with-dbg-info`` (enable optimizations, but keep debug info, default), and ``debug`` (disable most optimizations, keep debug info).
 * **DYNAMIC**: Whether to generate dynamic or static libraries for each of the modules. Defaults to ``no`` (set to ``yes`` to enable).
 * **WITH_OPENMP**: Whether to use openmp. Defaults to ``yes`` (any other value will disable openmp).
+* **WITH_LTO**: Enable GCC link-time optimization for MESA modules and executables. The standard setting is ``no``.
 * **WITH_CRLIBM**: Whether to use crlibm for certain math operations. Defaults to ``yes`` (any other value will disable crlibm).
 * **WITH_FPE_CHECKS**: Whether to enable FPE checks for NaNs, overflows, and division by zero. Defaults to ``no`` (set to ``yes`` to enable).
 * **WITH_GYRE**: Whether to build GYRE and include support for GYRE in MESA. Defaults to ``yes`` (any other value will disable GYRE).
 * **WITH_ADIPLS**: Whether to build ADIPLS and include support for ADIPLS in MESA. Defaults to ``yes`` (any other value will disable ADIPLS).
 * **WITH_PGSTAR**: Whether to include support for showing and saving plots with pgplot. Defaults to ``yes`` (any other value will disable pgstar/pgplot).
+
+Link-time optimization
+----------------------
+
+Link-time optimization (LTO) lets GCC optimize across source files.
+It can speed up stellar evolution calculations, but linking the work
+directory executable takes longer. LTO can change numerical results.
+Check your models before using it for production runs.
+
+Choose one of the following ways to enable LTO before installing MESA.
+
+1. **For one MESA installation**, change ``WITH_LTO ?= no`` to
+   ``WITH_LTO ?= yes`` in ``$MESA_DIR/make/defaults-module.mk``.
+   Work directories that use this installation read the same setting.
+
+2. **For all MESA installations built from your shell**, add the following
+   line to your :ref:`shell startup file <environment>` (e.g.,
+   ``~/.bashrc`` or ``~/.zshrc``).
+
+   .. code-block:: shell
+
+      export WITH_LTO=yes
+
+   Open a new shell before installing MESA. If you enter the command
+   directly in a terminal, it applies only to the current shell.
+   Keep it set when building MESA and your work directories.
+
+The environment variable takes precedence over the setting in
+``make/defaults-module.mk``. For example, ``export WITH_LTO=no`` disables
+LTO even if the Makefile sets ``WITH_LTO ?= yes``.
+
+When switching LTO on or off, clean any existing builds first. Run
+``./clean`` in ``$MESA_DIR`` before ``./install``. In each existing work
+directory, run ``make clean`` before ``make``.
+
+For static builds on macOS, MESA records the module object files in
+the package configuration files and passes them directly to GCC when
+linking a work directory. Keep the objects in the MESA build directory.
+
+If a work directory supplies an object file with the same name as a
+MESA object file, MESA uses the work directory's version. If the
+replacement has a different name, list the original object file in
+``LTO_EXCLUDE`` before including ``work.mk`` in the work directory's
+Makefile. For example,
+
+.. code-block:: make
+
+   LTO_EXCLUDE += struct_burn_mix.o
 
 Module build configuration
 ==========================

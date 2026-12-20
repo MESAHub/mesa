@@ -137,6 +137,13 @@ Alternative (unsupported) initialization scripts are available `here
 Compile MESA
 ^^^^^^^^^^^^
 
+:ref:`Link-time optimization <developing/build-system:Link-time optimization>`
+(LTO) is normally disabled. To enable it before installing MESA, either
+change ``WITH_LTO ?= no`` to ``WITH_LTO ?= yes`` in
+``$MESA_DIR/make/defaults-module.mk`` or add ``export WITH_LTO=yes`` to
+your shell startup file (e.g., ``~/.bashrc`` or ``~/.zshrc``) and open
+a new shell.
+
 Now we are ready to compile the code. This will take a little while, so
 do something else for a bit or get up and get a cup of coffee.
 

@@ -4,6 +4,7 @@ INSTALL_COMMANDS += install-pkgconfig
 
 define PKG_CONFIG_CONTENTS
 prefix=$${pcfiledir}/../..
+$(if $(LTO_OBJECTS),lto_objects=$(OBJS:$(BUILD_DIR_)/%=%))
 
 Version: $(VERSION)
 Name: mesa-$(MODULE_NAME)
