@@ -159,6 +159,7 @@ SRCS := \
    private/tdc_hydro.f90 \
    private/tdc_hydro_support.f90 \
    private/star_LNA_turbulence_closures.f90 \
+   private/star_LNA_contour.f90 \
    private/star_LNA_support.f90 \
    private/star_LNA.f90 \
    private/turb_info.f90 \

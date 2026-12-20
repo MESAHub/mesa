@@ -75,7 +75,7 @@
       public :: assemble_rsp2_turbulent_rows
       public :: assemble_tdc_turbulent_rows
       public :: write_star_LNA_matrix_summary
-      public :: solve_dense_star_LNA
+      public :: solve_star_LNA
       public :: free_star_LNA_problem
       public :: star_LNA_L_conv_ad
 
@@ -353,8 +353,19 @@
 
          select case (trim(s% star_LNA_solver))
          case ('dense', 'inverse_iteration')
+         case ('contour')
+            if (s% star_LNA_max_mode_frequency_uHz < 0d0 .or. &
+                  (s% star_LNA_max_mode_frequency_uHz > 0d0 .and. &
+                   s% star_LNA_max_mode_frequency_uHz <= s% star_LNA_min_mode_frequency_uHz) .or. &
+                  is_bad(s% star_LNA_min_mode_frequency_uHz) .or. is_bad(s% star_LNA_max_mode_frequency_uHz) .or. &
+                  is_bad(s% star_LNA_max_abs_mode_eta) .or. is_bad(s% star_LNA_min_first_mode_eta) .or. &
+                  is_bad(s% star_LNA_min_mode_eta)) then
+               write(*,'(a)') 'star_LNA: contour requires finite bounds and max frequency = 0 or greater than min frequency.'
+               ierr = -1
+               return
+            end if
          case default
-            write(*,'(a)') 'star_LNA_solver must be ''dense'' or ''inverse_iteration''.'
+            write(*,'(a)') 'star_LNA_solver must be ''dense'', ''inverse_iteration'' or ''contour''.'
             ierr = -1
             return
          end select
@@ -1814,6 +1825,120 @@
          end select
       end subroutine ad_index_to_star_LNA_var
 
+
+      real(dp) function star_LNA_contour_ceiling(s) result(fmax)
+         type(star_info), pointer :: s
+
+         fmax = s% star_LNA_max_mode_frequency_uHz
+         if (fmax > 0d0) return
+         ! Estimate a search window from the dynamical period in seconds.
+         if (s% dynamic_timescale <= 0d0 .or. is_bad(s% dynamic_timescale)) return
+         fmax = max(2*s% star_LNA_min_mode_frequency_uHz, &
+            (s% star_LNA_num_modes + 1d0)*2d6/s% dynamic_timescale)
+      end function star_LNA_contour_ceiling
+
+
+      subroutine solve_star_LNA(s, map, mtx, ierr)
+         type(star_info), pointer :: s
+         type(star_LNA_var_map), intent(in) :: map
+         type(star_LNA_matrix), intent(in) :: mtx
+         integer, intent(out) :: ierr
+         integer(i8) :: start_time, end_time, clock_rate
+         logical :: solved
+
+         call system_clock(start_time, clock_rate)
+         solved = .false.
+         ierr = 0
+         if (s% star_LNA_solver == 'contour') then
+            if (s% star_LNA_write_period_growth .and. s% star_LNA_write_raw_modes) then
+               write(*,'(a)') 'star_LNA: raw spectrum requested, using inverse_iteration.'
+            else if (s% star_LNA_min_mode_frequency_uHz == 0d0 .or. s% star_LNA_max_abs_mode_eta == 0d0) then
+               write(*,'(a)') 'star_LNA: unbounded search requested, using inverse_iteration.'
+            else
+               call try_star_LNA_contour(s, map, mtx, solved, ierr)
+               if (.not. solved .and. ierr == 0) &
+                  write(*,'(a)') 'star_LNA: incomplete or uncertain contour search, using inverse_iteration.'
+            end if
+         end if
+         if (.not. solved .and. ierr == 0) call solve_dense_star_LNA(s, map, mtx, ierr)
+         call system_clock(end_time)
+         if (clock_rate > 0) write(*,'(a,f0.4,a)') 'star_LNA: total solve and output wall time = ', &
+            real(end_time - start_time, dp)/clock_rate, ' s'
+      end subroutine solve_star_LNA
+
+
+      subroutine try_star_LNA_contour(s, map, mtx, solved, ierr)
+         use star_lna_contour, only: contour_mode, solve_star_LNA_contour
+         type(star_info), pointer :: s
+         type(star_LNA_var_map), intent(in) :: map
+         type(star_LNA_matrix), intent(in) :: mtx
+         logical, intent(out) :: solved
+         integer, intent(out) :: ierr
+         type(contour_mode), allocatable :: modes(:)
+         integer :: kl, ku, n, j, num_modes, nroots, factors, op_err, velocity_slot
+         integer(i8) :: start_time, end_time, clock_rate
+         logical :: found_first_mode
+         real(dp) :: eta, eta_min
+         integer, allocatable :: indices(:)
+         real(dp), allocatable :: alphar(:), alphai(:), beta(:), residuals(:)
+         complex(dp), allocatable :: vectors(:,:)
+
+         ierr = 0
+         solved = .false.
+         n = s% star_LNA_num_modes
+         velocity_slot = 0
+         if (s% star_LNA_set_initial_velocity) velocity_slot = var_slot(map, velocity_var_for_star_LNA(map))
+         eta_min = max(-s% star_LNA_max_abs_mode_eta, min(s% star_LNA_min_first_mode_eta, s% star_LNA_min_mode_eta))
+         call system_clock(start_time, clock_rate)
+         call star_LNA_matrix_bandwidth(mtx%A, mtx%B, kl, ku)
+         call solve_star_LNA_contour(mtx%A, mtx%B, map%nvar_per_zone, kl, ku, &
+            s% star_LNA_min_mode_frequency_uHz, star_LNA_contour_ceiling(s), &
+            eta_min, s% star_LNA_max_abs_mode_eta, s% star_LNA_max_eigenvector_residual, &
+            modes, nroots, factors, op_err, velocity_slot)
+         call system_clock(end_time)
+         write(*,'(a,i0,a,i0)') 'star_LNA: contour candidates = ', nroots, ', band factorizations = ', factors
+         if (clock_rate > 0) write(*,'(a,f0.4,a)') 'star_LNA: contour wall time = ', &
+            real(end_time - start_time, dp)/clock_rate, ' s'
+         if (op_err /= 0 .or. nroots < n) return
+
+         allocate(alphar(nroots), alphai(nroots), beta(nroots), indices(n), residuals(n), &
+            vectors(map%nvar_total,n), stat=ierr)
+         if (ierr /= 0) return
+         alphar = real(modes(:nroots)%sigma,dp)
+         alphai = aimag(modes(:nroots)%sigma)
+         beta = 1d0
+         num_modes = 0
+         found_first_mode = .false.
+         do j = 1, nroots
+            eta = rsp_logKE_per_cycle_for_star_LNA(alphar(j), alphai(j))
+            if (.not. found_first_mode .and. abs(eta - s% star_LNA_min_first_mode_eta) < 1d-6) return
+            if (abs(eta - s% star_LNA_min_mode_eta) < 1d-6) return
+            if (.not. accept_star_LNA_growth(s, eta, found_first_mode)) cycle
+            num_modes = num_modes + 1
+            if (selected_for_star_LNA_initial_velocity(s, num_modes) .and. .not. modes(j)%velocity_ok) return
+            indices(num_modes) = j
+            residuals(num_modes) = modes(j)%residual
+            vectors(:,num_modes) = modes(j)%x
+            if (num_modes == n) exit
+         end do
+         if (num_modes < n) return
+
+         ! Never retry after output or a velocity change. No algebraic reduction was used.
+         solved = .true.
+         call output_star_LNA_modes(s, map, alphar, alphai, beta, 0, indices, residuals, vectors, n, ierr)
+      end subroutine try_star_LNA_contour
+
+
+      logical function accept_star_LNA_growth(s, eta, found_first_mode)
+         type(star_info), pointer :: s
+         real(dp), intent(in) :: eta
+         logical, intent(inout) :: found_first_mode
+
+         if (.not. found_first_mode) found_first_mode = eta > s% star_LNA_min_first_mode_eta
+         accept_star_LNA_growth = found_first_mode .and. eta >= s% star_LNA_min_mode_eta
+      end function accept_star_LNA_growth
+
+
       ! Dense eigensolver after elimination of algebraic variables.
       subroutine solve_dense_star_LNA(s, map, mtx, ierr)
          type(star_info), pointer :: s
@@ -1822,8 +1947,9 @@
          integer, intent(out) :: ierr
          type(star_LNA_matrix) :: scaled_mtx
          integer :: info, lwork, ndyn, nalg, ldvr
-         integer(i8) :: start_time, solve_time, end_time, clock_rate
+         integer(i8) :: solve_time, end_time, clock_rate
          character :: jobvr
+         character(len=32) :: solver
          real(dp) :: vl(1,1)
          integer, allocatable :: dyn_idx(:), alg_idx(:)
          real(dp) :: time_scale
@@ -1832,7 +1958,6 @@
             work(:), full_col_scale(:), reduced_col_scale(:)
 
          ierr = 0
-         call system_clock(start_time, clock_rate)
          time_scale = s% dynamic_timescale
          if (time_scale <= 0d0 .or. is_bad(time_scale)) then
             write(*,'(a)') 'star_LNA: invalid dynamical timescale for dense solve.'
@@ -1842,7 +1967,7 @@
 
          call scale_star_LNA_matrix_for_solver(mtx, scaled_mtx, full_col_scale, ierr)
          if (ierr /= 0) return
-         call system_clock(solve_time)
+         call system_clock(solve_time, clock_rate)
          call build_reduced_star_LNA_problem( &
             map, scaled_mtx, Ared, Bred, alg_from_dyn, dyn_idx, alg_idx, ndyn, nalg, ierr)
          call system_clock(end_time)
@@ -1866,8 +1991,9 @@
          end if
 
          ! The inverse iteration path needs only eigenvalues from the reduced problem.
-         jobvr = 'V'
-         if (s% star_LNA_solver == 'inverse_iteration') jobvr = 'N'
+         solver = s% star_LNA_solver
+         if (solver == 'contour') solver = 'inverse_iteration'
+         jobvr = merge('V', 'N', solver == 'dense')
          ldvr = merge(ndyn, 1, jobvr == 'V')
          lwork = max(1, 8*ndyn)
          allocate(alphar(ndyn), alphai(ndyn), beta(ndyn), vr_red(ldvr, ldvr), work(lwork), stat=ierr)
@@ -1883,7 +2009,7 @@
             alphar, alphai, beta, vl, 1, vr_red, ldvr, work, lwork, info)
          call system_clock(end_time)
          deallocate(Ared, Bred, work)
-         if (clock_rate > 0) write(*,'(3a,f0.4,a)') 'star_LNA: ', trim(s% star_LNA_solver), &
+         if (clock_rate > 0) write(*,'(3a,f0.4,a)') 'star_LNA: ', trim(solver), &
             ' DGGEV wall time = ', real(end_time - solve_time, dp)/clock_rate, ' s'
          if (info /= 0) then
             write(*,'(a,i0)') 'star_LNA: LAPACK/DGGEV failed with info = ', info
@@ -1909,9 +2035,6 @@
          end if
 
          call free_star_LNA_matrix(scaled_mtx)
-         call system_clock(end_time)
-         if (clock_rate > 0) write(*,'(a,f0.4,a)') 'star_LNA: total solve and output wall time = ', &
-            real(end_time - start_time, dp)/clock_rate, ' s'
       end subroutine solve_dense_star_LNA
 
 
@@ -1932,7 +2055,7 @@
          complex(dp), allocatable :: mode_vectors(:,:)
 
          ierr = 0
-         if (s% star_LNA_write_period_growth) &
+         if (s% star_LNA_write_period_growth .and. s% star_LNA_write_raw_modes) &
             call write_star_LNA_raw_modes( &
                s, map, alphar, alphai, beta, nvar_dynamic, ierr)
          if (ierr == 0) &
@@ -1940,9 +2063,24 @@
                s, map, alphar, alphai, beta, A, B, A_scaled, B_scaled, &
                full_col_scale, vr, &
                mode_indices, mode_residuals, mode_vectors, num_modes, ierr)
-         if (ierr == 0) call print_star_LNA_period_growth( &
+         if (ierr == 0) call output_star_LNA_modes(s, map, alphar, alphai, beta, nvar_dynamic, &
+            mode_indices, mode_residuals, mode_vectors, num_modes, ierr)
+      end subroutine finish_dense_star_LNA_solution
+
+
+      subroutine output_star_LNA_modes(s, map, alphar, alphai, beta, nvar_dynamic, &
+            mode_indices, mode_residuals, mode_vectors, num_modes, ierr)
+         type(star_info), pointer :: s
+         type(star_LNA_var_map), intent(in) :: map
+         real(dp), intent(in) :: alphar(:), alphai(:), beta(:), mode_residuals(:)
+         integer, intent(in) :: nvar_dynamic, mode_indices(:), num_modes
+         complex(dp), intent(in) :: mode_vectors(:,:)
+         integer, intent(out) :: ierr
+
+         ierr = 0
+         call print_star_LNA_period_growth( &
             s, alphar, alphai, beta, mode_indices, mode_residuals, num_modes)
-         if (ierr == 0 .and. s% star_LNA_write_period_growth) &
+         if (s% star_LNA_write_period_growth) &
             call write_star_LNA_period_growth( &
                s, map, alphar, alphai, beta, nvar_dynamic, &
                mode_indices, mode_residuals, num_modes, ierr)
@@ -1953,10 +2091,7 @@
          if (ierr == 0 .and. s% star_LNA_set_initial_velocity) &
             call set_star_LNA_initial_velocity( &
                s, map, alphar, alphai, beta, mode_vectors, mode_indices, num_modes, ierr)
-
-         if (allocated(mode_indices)) deallocate(mode_indices)
-         if (allocated(mode_residuals)) deallocate(mode_residuals)
-      end subroutine finish_dense_star_LNA_solution
+      end subroutine output_star_LNA_modes
 
 
       subroutine scale_star_LNA_matrix_for_solver(mtx, scaled_mtx, full_col_scale, ierr)
@@ -2381,6 +2516,7 @@
             s, map, alphar, alphai, beta, A, B, A_scaled, B_scaled, &
             full_col_scale, vr, &
             mode_indices, mode_residuals, mode_vectors, num_modes, ierr)
+         use star_lna_contour, only: star_LNA_fixed_zeros
          type(star_info), pointer :: s
          type(star_LNA_var_map), intent(in) :: map
          real(dp), intent(inout) :: alphar(:), alphai(:), beta(:)
@@ -2395,6 +2531,7 @@
          integer :: candidate, ncandidates, batch_start, batch_end, nrequested
          integer(i8) :: recovery_ticks, time0, time1, clock_rate
          integer, allocatable :: candidates(:)
+         logical, allocatable :: fixed_zero(:)
          complex(dp), allocatable :: batch(:,:)
          integer :: best, kl, ku, op_err, rejected_residuals, &
             eigenvector_residual_row, first_rejected_index, first_rejected_row, &
@@ -2422,8 +2559,8 @@
          refined_eigenpairs = 0
          converged_eigenpairs = 0
          refinement_iterations_total = 0
-         use_inverse = s% star_LNA_solver == 'inverse_iteration'
-         allocate(candidates(size(alphar)), stat=ierr)
+         use_inverse = size(vr,2) == 0
+         allocate(candidates(size(alphar)), fixed_zero(size(A,1)), stat=ierr)
          if (ierr /= 0) return
          call order_star_LNA_candidates(s, alphar, alphai, beta, candidates, ncandidates)
          nrequested = min(s% star_LNA_num_modes, ncandidates)
@@ -2433,6 +2570,7 @@
             initial_eigenvector(size(A, 1)), full_eigenvector(size(A, 1)), stat=ierr)
          if (ierr /= 0) return
          call star_LNA_matrix_bandwidth(A_scaled, B_scaled, kl, ku)
+         call star_LNA_fixed_zeros(A, B, kl, ku, fixed_zero)
          recovery_ticks = 0
          call system_clock(count_rate=clock_rate)
          mode_residuals = 0d0
@@ -2466,6 +2604,7 @@
                   vr, best, alphai(best), scaled_eigenvector, op_err)
                if (op_err /= 0) cycle
             end if
+            where (fixed_zero) scaled_eigenvector = 0d0
             full_eigenvector = full_col_scale*scaled_eigenvector
             call star_LNA_eigenvector_residual_from_vector( &
                A, B, kl, ku, sigma, full_eigenvector, eigenvector_residual, &
@@ -2478,7 +2617,7 @@
                initial_sigma = sigma
                initial_eigenvector = scaled_eigenvector
                call refine_star_LNA_eigenpair( &
-                  A_scaled, B_scaled, kl, ku, refinement_target, &
+                  A_scaled, B_scaled, kl, ku, fixed_zero, refinement_target, &
                   sigma, scaled_eigenvector, refinement_iterations, &
                   refinement_improved, op_err)
                if (op_err /= 0) then
@@ -2543,11 +2682,7 @@
                end if
                cycle
             end if
-            if (.not. found_first_mode) then
-               if (logKE_per_cycle <= s% star_LNA_min_first_mode_eta) cycle
-               found_first_mode = .true.
-            end if
-            if (logKE_per_cycle < s% star_LNA_min_mode_eta) cycle
+            if (.not. accept_star_LNA_growth(s, logKE_per_cycle, found_first_mode)) cycle
 
             num_modes = num_modes + 1
             mode_indices(num_modes) = best
@@ -2737,12 +2872,17 @@
          if (ierr /= 0) return
 
          write(io,'(a)') '# star_LNA mode summary'
-         write(io,'(a)') '# algebraically reduced generalized eigenproblem: A*x = sigma*B*x'
+         if (nvar_dynamic == 0) then
+            write(io,'(a)') '# contour on the full generalized eigenproblem: A*x = sigma*B*x'
+            write(io,'(a,1x,1pe24.16)') '# star_LNA_max_mode_frequency_uHz', star_LNA_contour_ceiling(s)
+         else
+            write(io,'(a)') '# algebraically reduced generalized eigenproblem: A*x = sigma*B*x'
+         end if
          write(io,'(a,1x,i0)') '# nz', map%nz
          write(io,'(a,1x,i0)') '# model_nz', s% nz
          write(io,'(a,1x,1pe24.16)') '# star_LNA_T_inner', s% star_LNA_T_inner
          write(io,'(a,1x,i0)') '# nvar_total', map%nvar_total
-         write(io,'(a,1x,i0)') '# nvar_dynamic', nvar_dynamic
+         if (nvar_dynamic > 0) write(io,'(a,1x,i0)') '# nvar_dynamic', nvar_dynamic
          write(io,'(a,1x,1pe24.16)') '# star_LNA_min_mode_frequency_uHz', &
             s% star_LNA_min_mode_frequency_uHz
          write(io,'(a,1x,1pe24.16)') '# star_LNA_min_first_mode_eta', &
@@ -2780,7 +2920,11 @@
             'grekm_growth_per_period is 2*tanh(logKE_per_cycle/2)'
          write(io,'(a)') &
             '# amplitude_fractional_growth_per_period is exp(logKE_per_cycle/2)-1'
-         write(io,'(a)') '# eigen indices refer to the reduced generalized eigenproblem'
+         if (nvar_dynamic == 0) then
+            write(io,'(a)') '# eigen indices refer to frequency-ordered contour candidates'
+         else
+            write(io,'(a)') '# eigen indices refer to the reduced generalized eigenproblem'
+         end if
          write(io,'(a)') &
             '# max_eigenvector_residual is evaluated after refinement against the full matrices'
          write(io,'(a)') &
@@ -3349,7 +3493,8 @@
       ! Each Newton step solves
       !   (A - sigma*B)*dx - B*x*dsigma = -(A - sigma*B)*x.
       subroutine refine_star_LNA_eigenpair( &
-            A, B, kl, ku, target, sigma, eigenvector, iterations, improved, ierr)
+            A, B, kl, ku, fixed_zero, target, sigma, eigenvector, iterations, improved, ierr)
+         logical, intent(in) :: fixed_zero(:)
          real(dp), intent(in) :: A(:,:), B(:,:), target
          integer, intent(in) :: kl, ku
          complex(dp), intent(inout) :: sigma, eigenvector(:)
@@ -3429,6 +3574,7 @@
                   ! Avoid subtracting the old vector from small components.
                   trial_vector = (1d0-step)*current_vector + step*correction
                end if
+               where (fixed_zero) trial_vector = 0d0
                call star_LNA_eigenvector_residual_from_vector( &
                   A, B, kl, ku, trial_sigma, trial_vector, trial_residual, &
                   residual_row, ierr)
@@ -3515,7 +3661,11 @@
          write(io,'(a,1x,1pe24.16)') '# star_LNA_T_inner', s% star_LNA_T_inner
          write(io,'(a,1x,l1)') '# selected_for_initial_velocity', &
             selected_for_star_LNA_initial_velocity(s, mode)
-         write(io,'(a)') '# eigen_index refers to the reduced generalized eigenproblem'
+         if (s% star_LNA_solver == 'contour') then
+            write(io,'(a)') '# eigen_index identifies the solver candidate in the mode summary'
+         else
+            write(io,'(a)') '# eigen_index refers to the reduced generalized eigenproblem'
+         end if
          write(io,'(a,1x,i0)') '# eigen_index', eigen_index
          write(io,'(a,1x,a)') '# velocity_variable', &
             trim(var_name(velocity_var))
@@ -3619,7 +3769,11 @@
          write(io,'(a,1x,1pe24.16)') '# star_LNA_T_inner', s% star_LNA_T_inner
          write(io,'(a,1x,l1)') '# selected_for_initial_velocity', &
             selected_for_star_LNA_initial_velocity(s, mode)
-         write(io,'(a)') '# eigen_index refers to the reduced generalized eigenproblem'
+         if (s% star_LNA_solver == 'contour') then
+            write(io,'(a)') '# eigen_index identifies the solver candidate in the mode summary'
+         else
+            write(io,'(a)') '# eigen_index refers to the reduced generalized eigenproblem'
+         end if
          write(io,'(a,1x,i0)') '# eigen_index', eigen_index
          write(io,'(a,1x,1pe24.16)') '# sigma_real', sigma_re
          write(io,'(a,1x,1pe24.16)') '# sigma_imag', sigma_im
@@ -4232,9 +4386,13 @@
             return
          end if
          write(io,'(a,1x,1pe24.16)') 'max_abs_rsp2_flux_row_resid', diag
-         write(io,'(a)') '# full matrices are scaled before algebraic elimination'
-         write(io,'(a)') &
-            '# reduced matrices are scaled by the dynamical timescale and by row and column norms before DGGEV'
+         if (s% star_LNA_solver == 'contour') then
+            write(io,'(a)') '# contour uses the scaled full bands. Fallback uses the reduced matrices.'
+         else
+            write(io,'(a)') '# full matrices are scaled before algebraic elimination'
+            write(io,'(a)') &
+               '# reduced matrices are scaled by the dynamical timescale and by row and column norms before DGGEV'
+         end if
          write(io,'(a)') '# eigenvalues still solve the original A*x = sigma*B*x problem'
          close(io)
 
@@ -4811,6 +4969,9 @@
          type(star_info), pointer :: s
          integer, intent(in) :: k
 
+         ! The fixed surface momentum row already imposes zero velocity perturbation.
+         force_zero_v = .false.
+         if (k == 1 .and. s% use_fixed_vsurf_outer_BC) return
          force_zero_v = (s% q(k) > s% velocity_q_upper_bound) .or. &
             (s% tau(k) < s% velocity_tau_lower_bound) .or. &
             (s% lnT_start(k)/ln10 < s% velocity_logT_lower_bound .and. &
@@ -4868,9 +5029,14 @@
          end if
          write(*,'(a,1pe12.4)') 'star_LNA: max eigenvector residual = ', &
             s% star_LNA_max_eigenvector_residual
-         write(*,'(a,i0,a)') 'star_LNA: eigenpair refinement uses up to ', &
-            star_LNA_max_refinement_iterations, ' iterations.'
-         write(*,'(a)') 'star_LNA: poorly resolved eigenvectors are first refined at fixed frequency.'
+         if (s% star_LNA_solver == 'contour') then
+            write(*,'(a,1pe12.4,a)') 'star_LNA: max contour frequency = ', &
+               star_LNA_contour_ceiling(s), ' microHz'
+         else
+            write(*,'(a,i0,a)') 'star_LNA: eigenpair refinement uses up to ', &
+               star_LNA_max_refinement_iterations, ' iterations.'
+            write(*,'(a)') 'star_LNA: poorly resolved eigenvectors are first refined at fixed frequency.'
+         end if
          call resolve_star_LNA_output_directory(s, output_directory)
          call resolve_star_LNA_output_file_prefix(s, file_prefix)
          write(*,'(a,a)') 'star_LNA: output directory = ', trim(output_directory)

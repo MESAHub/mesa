@@ -248,16 +248,22 @@
       ! star_LNA_num_modes
       ! ~~~~~~~~~~~~~~~~~~
       ! Maximum number of selected positive frequency modes to write.
-      ! Both solvers compute all eigenvalues after eliminating algebraic
-      ! variables. This limit controls how many modes are accepted. With
+      ! The contour search uses the frequency bounds below. With
       ! 'inverse_iteration' it also limits the number of vectors per batch.
       !
       ! star_LNA_min_mode_frequency_uHz
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
       ! Minimum cyclic frequency in microHz for selected modes. A value of
       ! 1d-3 excludes periods longer than about 11574 days. Set to 0d0 to
-      ! disable the limit. All finite positive frequency modes are written
-      ! to <prefix>_raw_modes.data when star_LNA_write_period_growth is true.
+      ! disable the limit and use a reduced solve.
+      !
+      ! star_LNA_max_mode_frequency_uHz
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      ! Upper search frequency in microHz for 'contour'.
+      ! A value of 0 selects a ceiling in microHz from the dynamical period,
+      ! max(2*min_frequency, (star_LNA_num_modes + 1)*2d6/dynamic_timescale).
+      ! A positive ceiling must exceed the lower bound. The reduced solvers
+      ! ignore the ceiling, including on fallback.
       !
       ! star_LNA_min_first_mode_eta, star_LNA_min_mode_eta
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -267,13 +273,14 @@
       ! star_LNA_max_abs_mode_eta
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~
       ! If > 0, reject modes with abs(logKE_per_cycle) above this value.
-      ! Set to 0d0 to disable the limit. Raw mode output is unaffected.
+      ! Set to 0d0 to disable the limit and use a reduced solve. Raw mode output is unaffected.
       !
       ! star_LNA_max_eigenvector_residual
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
       ! Maximum componentwise backward error accepted for a selected mode. The
       ! residual is evaluated against the original full generalized eigenproblem
-      ! after reconstructing and unscaling the eigenvector. Candidates above
+      ! after unscaling the eigenvector. The contour solver requires a residual
+      ! below min(this limit, 1d-8). For the reduced solvers, candidates above
       ! min(this limit, 1d-1) are refined against the full banded matrix pair.
       ! Poorly resolved eigenvectors are first refined at fixed frequency.
       ! The final residual must satisfy this limit, which must be > 0.
@@ -301,13 +308,17 @@
       ! star_LNA_write_period_growth
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
       ! If true, write <prefix>_period_growth.data with the selected mode list.
-      ! Also write <prefix>_raw_modes.data with all finite positive frequency
-      ! modes before selection.
       ! The output column is logKE_per_cycle = 4*pi*sigma_real/sigma_imag, the
       ! RSP LINA log kinetic energy convention. For nonlinear comparisons use
       ! ke_fractional_growth_per_period = exp(logKE_per_cycle)-1,
       ! grekm_growth_per_period = 2*tanh(logKE_per_cycle/2), or
       ! amplitude_fractional_growth_per_period = exp(logKE_per_cycle/2)-1.
+      !
+      ! star_LNA_write_raw_modes
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~
+      ! With star_LNA_write_period_growth, also write <prefix>_raw_modes.data
+      ! with all finite positive frequency modes before selection. Set false
+      ! for a bounded contour search. A full spectrum requires DGGEV.
       !
       ! star_LNA_write_eigenfunctions
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -373,7 +384,11 @@
       ! Set 'dense' to have DGGEV compute all eigenvalues and right
       ! eigenvectors of the reduced equations.
       !
-      ! Both options apply the same residual checks and mode selection.
+      ! 'contour' searches the full banded equations within the specified
+      ! frequency range. Set star_LNA_max_abs_mode_eta > 0. If the count or
+      ! modes are uncertain, too few pass selection, or raw modes are needed,
+      ! use the reduced 'inverse_iteration' solve before writing or kicking.
+      ! All options use the same growth cuts and user residual limit.
       !
       ! star_LNA_include_tdc
       ! ~~~~~~~~~~~~~~~~~~~~
@@ -443,6 +458,7 @@
     star_LNA_T_inner = 0d0
     star_LNA_num_modes = 3
     star_LNA_min_mode_frequency_uHz = 1d-3
+    star_LNA_max_mode_frequency_uHz = 0d0
     star_LNA_min_first_mode_eta = -3d0
     star_LNA_min_mode_eta = -5d0
     star_LNA_max_abs_mode_eta = 10d0
@@ -451,6 +467,7 @@
     star_LNA_output_file_prefix = ''
     star_LNA_write_matrix_summary = .true.
     star_LNA_write_period_growth = .true.
+    star_LNA_write_raw_modes = .true.
     star_LNA_write_eigenfunctions = .true.
     star_LNA_write_work_integrals = .true.
     star_LNA_set_initial_velocity = .false.

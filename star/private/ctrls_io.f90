@@ -447,11 +447,11 @@
     RSP2_source_seed, RSP2_w_fix_if_neg, &
     star_LNA_flag, star_LNA_model_number, star_LNA_stop_after_run, star_LNA_T_inner, &
     star_LNA_num_modes, &
-    star_LNA_min_mode_frequency_uHz, &
+    star_LNA_min_mode_frequency_uHz, star_LNA_max_mode_frequency_uHz, &
     star_LNA_min_first_mode_eta, star_LNA_min_mode_eta, &
     star_LNA_max_abs_mode_eta, star_LNA_max_eigenvector_residual, &
     star_LNA_output_directory, star_LNA_output_file_prefix, &
-    star_LNA_write_matrix_summary, star_LNA_write_period_growth, &
+    star_LNA_write_matrix_summary, star_LNA_write_period_growth, star_LNA_write_raw_modes, &
     star_LNA_write_eigenfunctions, star_LNA_write_work_integrals, &
     star_LNA_set_initial_velocity, star_LNA_kick_vsurf_km_per_sec, &
     star_LNA_mode_for_period, star_LNA_kick_mode_1, star_LNA_kick_mode_2, star_LNA_kick_mode_3, &
@@ -2219,6 +2219,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  s% star_LNA_T_inner = star_LNA_T_inner
  s% star_LNA_num_modes = star_LNA_num_modes
  s% star_LNA_min_mode_frequency_uHz = star_LNA_min_mode_frequency_uHz
+ s% star_LNA_max_mode_frequency_uHz = star_LNA_max_mode_frequency_uHz
  s% star_LNA_min_first_mode_eta = star_LNA_min_first_mode_eta
  s% star_LNA_min_mode_eta = star_LNA_min_mode_eta
  s% star_LNA_max_abs_mode_eta = star_LNA_max_abs_mode_eta
@@ -2227,6 +2228,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  s% star_LNA_output_file_prefix = star_LNA_output_file_prefix
  s% star_LNA_write_matrix_summary = star_LNA_write_matrix_summary
  s% star_LNA_write_period_growth = star_LNA_write_period_growth
+ s% star_LNA_write_raw_modes = star_LNA_write_raw_modes
  s% star_LNA_write_eigenfunctions = star_LNA_write_eigenfunctions
  s% star_LNA_write_work_integrals = star_LNA_write_work_integrals
  s% star_LNA_set_initial_velocity = star_LNA_set_initial_velocity
@@ -3967,6 +3969,7 @@ solver_test_partials_sink_name = s% solver_test_partials_sink_name
  star_LNA_T_inner = s% star_LNA_T_inner
  star_LNA_num_modes = s% star_LNA_num_modes
  star_LNA_min_mode_frequency_uHz = s% star_LNA_min_mode_frequency_uHz
+ star_LNA_max_mode_frequency_uHz = s% star_LNA_max_mode_frequency_uHz
  star_LNA_min_first_mode_eta = s% star_LNA_min_first_mode_eta
  star_LNA_min_mode_eta = s% star_LNA_min_mode_eta
  star_LNA_max_abs_mode_eta = s% star_LNA_max_abs_mode_eta
@@ -3975,6 +3978,7 @@ solver_test_partials_sink_name = s% solver_test_partials_sink_name
  star_LNA_output_file_prefix = s% star_LNA_output_file_prefix
  star_LNA_write_matrix_summary = s% star_LNA_write_matrix_summary
  star_LNA_write_period_growth = s% star_LNA_write_period_growth
+ star_LNA_write_raw_modes = s% star_LNA_write_raw_modes
  star_LNA_write_eigenfunctions = s% star_LNA_write_eigenfunctions
  star_LNA_write_work_integrals = s% star_LNA_write_work_integrals
  star_LNA_set_initial_velocity = s% star_LNA_set_initial_velocity

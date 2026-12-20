@@ -31,7 +31,7 @@
          assemble_density_rows, assemble_radius_rows, assemble_momentum_rows, &
          assemble_energy_rows, assemble_luminosity_rows, &
          assemble_rsp2_turbulent_rows, assemble_tdc_turbulent_rows, &
-         write_star_LNA_matrix_summary, solve_dense_star_LNA, &
+         write_star_LNA_matrix_summary, solve_star_LNA, &
          free_star_LNA_problem, &
          support_star_LNA_L_conv_ad => star_LNA_L_conv_ad
 
@@ -96,7 +96,7 @@
          call assemble_star_LNA_equations(s, problem, ierr)
          if (ierr == 0 .and. s% star_LNA_write_matrix_summary) &
             call write_star_LNA_matrix_summary(s, problem, ierr)
-         if (ierr == 0) call solve_dense_star_LNA(s, problem% map, problem% mtx, ierr)
+         if (ierr == 0) call solve_star_LNA(s, problem% map, problem% mtx, ierr)
 
          call free_star_LNA_problem(problem)
 

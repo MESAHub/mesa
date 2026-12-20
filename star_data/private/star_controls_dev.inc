@@ -62,6 +62,7 @@
          real(dp) :: star_LNA_T_inner
          integer :: star_LNA_num_modes
          real(dp) :: star_LNA_min_mode_frequency_uHz
+         real(dp) :: star_LNA_max_mode_frequency_uHz
          real(dp) :: star_LNA_min_first_mode_eta
          real(dp) :: star_LNA_min_mode_eta
          real(dp) :: star_LNA_max_abs_mode_eta
@@ -70,6 +71,7 @@
          character(256) :: star_LNA_output_file_prefix
          logical :: star_LNA_write_matrix_summary
          logical :: star_LNA_write_period_growth
+         logical :: star_LNA_write_raw_modes
          logical :: star_LNA_write_eigenfunctions
          logical :: star_LNA_write_work_integrals
          logical :: star_LNA_set_initial_velocity
