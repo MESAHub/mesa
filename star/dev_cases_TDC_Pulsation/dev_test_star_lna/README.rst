@@ -1,5 +1,5 @@
 dev_test_star_lna
-================
+=================
 
 Load one saved model, run radial ``star_LNA``, export ``gyre.data``, and
 exit. The driver has no evolution loop. It does not kick, relax or remesh
@@ -38,7 +38,12 @@ instability strip. A later saved model from that case can be selected by
 changing ``load_model_filename``. Match the opacity, composition and
 mixing-length controls to any replacement model.
 
-The common analysis controls are in ``inlist_lna``. The default
+The common analysis controls in ``inlist_lna`` request 15 modes with
+``star_LNA_solver = 'contour'`` between 0.001 and 1.1 microhertz. Check
+``star_LNA_max_mode_frequency_uHz`` when changing the model. An incomplete
+or uncertain search triggers ``inverse_iteration``, which has no upper
+frequency bound.
+
 ``star_LNA_T_inner = 1d7`` restricts the eigenproblem to the envelope.
 Set it to zero to analyze the full model. This does not truncate the
 loaded structure or the GYRE export. The supplied atmosphere and TDC

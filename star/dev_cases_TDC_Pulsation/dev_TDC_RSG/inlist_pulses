@@ -71,11 +71,10 @@
    star_LNA_stop_after_run = .false.
    star_LNA_T_inner = 0d0 ! inner envelope temperature in K; <= 0 uses the complete model
    star_LNA_num_modes = 15
-   star_LNA_solver = 'inverse_iteration'
+   star_LNA_solver = 'contour'
 
-   ! Both solvers compute the full spectrum. Before mode selection,
-   ! star_LNA_raw_modes.data records all finite positive frequencies.
    star_LNA_min_mode_frequency_uHz = 2.314814814814815d-3 ! 5000-day maximum period
+   star_LNA_max_mode_frequency_uHz = 1.225d0
    star_LNA_min_first_mode_eta = -3d0 ! minimum logKE per cycle for the first mode
    star_LNA_min_mode_eta = -5d0 ! minimum logKE per cycle for later modes
    star_LNA_max_abs_mode_eta = 100d0 ! 0 disables the absolute logKE guard
@@ -85,6 +84,7 @@
    star_LNA_output_directory = 'LNA'
    star_LNA_write_matrix_summary = .true.
    star_LNA_write_period_growth = .true.
+   star_LNA_write_raw_modes = .false.
    star_LNA_write_eigenfunctions = .true.
    star_LNA_write_work_integrals = .true.
 

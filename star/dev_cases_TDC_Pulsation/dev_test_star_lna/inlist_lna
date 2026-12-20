@@ -21,10 +21,11 @@
    star_LNA_model_number = -1
    star_LNA_stop_after_run = .true.
    star_LNA_set_initial_velocity = .false.
-   star_LNA_solver = 'inverse_iteration'
+   star_LNA_solver = 'contour'
    star_LNA_T_inner = 1d7 ! restrict the eigenproblem; keep the loaded model intact
    star_LNA_num_modes = 15
    star_LNA_min_mode_frequency_uHz = 1d-3
+   star_LNA_max_mode_frequency_uHz = 1.1d0
    star_LNA_min_first_mode_eta = -3d0
    star_LNA_min_mode_eta = -5d0
    star_LNA_max_abs_mode_eta = 10d0
@@ -33,6 +34,7 @@
    star_LNA_output_file_prefix = 'star_LNA'
    star_LNA_write_matrix_summary = .true.
    star_LNA_write_period_growth = .true.
+   star_LNA_write_raw_modes = .false.
    star_LNA_write_eigenfunctions = .true.
    star_LNA_write_work_integrals = .true.
    star_LNA_include_tdc = .true.

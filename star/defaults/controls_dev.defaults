@@ -381,7 +381,7 @@
       !
       ! star_LNA_solver
       ! ~~~~~~~~~~~~~~~
-      ! 'inverse_iteration' (default) uses LAPACK DGGEV for all eigenvalues
+      ! 'inverse_iteration' uses LAPACK DGGEV for all eigenvalues
       ! of the reduced equations. It recovers candidate eigenvectors by
       ! shifted inverse iteration on the full banded equations. OpenMP
       ! parallelizes independent candidates.
@@ -389,7 +389,7 @@
       ! Set 'dense' to have DGGEV compute all eigenvalues and right
       ! eigenvectors of the reduced equations.
       !
-      ! 'contour' searches the full banded equations within the specified
+      ! 'contour' (default) searches the full banded equations within the specified
       ! frequency range. Set star_LNA_max_abs_mode_eta > 0. If the count or
       ! modes are uncertain, too few pass selection, or raw modes are needed,
       ! use the reduced 'inverse_iteration' solve before writing or kicking.
@@ -472,7 +472,7 @@
     star_LNA_output_file_prefix = ''
     star_LNA_write_matrix_summary = .true.
     star_LNA_write_period_growth = .true.
-    star_LNA_write_raw_modes = .true.
+    star_LNA_write_raw_modes = .false.
     star_LNA_write_eigenfunctions = .true.
     star_LNA_write_work_integrals = .true.
     star_LNA_set_initial_velocity = .false.
@@ -485,7 +485,7 @@
     star_LNA_kick_fraction_1 = 1d0
     star_LNA_kick_fraction_2 = 0d0
     star_LNA_kick_fraction_3 = 0d0
-    star_LNA_solver = 'inverse_iteration'
+    star_LNA_solver = 'contour'
     star_LNA_include_tdc = .true.
     star_LNA_include_rsp2 = .true.
     star_LNA_perturb_convective_flux = .true.

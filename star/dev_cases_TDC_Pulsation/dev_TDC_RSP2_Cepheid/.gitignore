@@ -19,6 +19,7 @@ LNA/
 # Saved models and custom run data
 mod_dir/
 *.mod
+!rsp_RR_Lyrae_cycle0.mod
 !standard_he_dep.mod
 !model_00000800.mod
 
