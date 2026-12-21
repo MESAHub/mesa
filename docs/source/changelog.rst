@@ -104,6 +104,9 @@ Fixed an issue in MLT++ where the search for the maximum
 the minimum gas pressure fraction. This could underestimate the
 efficiency of MLT++ and lead to unnecessarily short timesteps in some models.
 
+Fixed a bug in ``binary`` where tidal circularization used ``Ftid_1``
+for both stars. The contribution from the second star now uses ``Ftid_2``.
+
 When ``add_double_points_to_pulse_data`` is enabled, the composition
 gradient used to place double points (see
 :ref:`reference/controls:threshold_grad_mu_for_double_point`) is now
