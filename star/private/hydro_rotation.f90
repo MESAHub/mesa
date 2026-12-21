@@ -788,7 +788,7 @@
          A_omega = 1d0 + 0.3293d0 * w4 - 0.4926d0 * w6 - 0.5560d0 * w_log_term
 
          ! fits for fp, ft; Fabry+2022, Eqs. A.10, A.11
-         fp_temp = (1d0 - two_thirds * w2 - 0.2133d0 * w4 - 0.1068d0 * w6) / A_omega
+         fp_temp = (1d0 - two_thirds * w2 + 0.2133d0 * w4 - 0.1068d0 * w6) / A_omega
          ft_temp = (1d0 - 0.07955d0 * w4 - 0.2322d0 * w6) / A_omega
 
          ! re and rp can be derived analytically from w_div_wcrit
