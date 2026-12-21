@@ -744,17 +744,17 @@
       end subroutine set_surf_avg_rotation_info
 
       ! Input variables:
-      !  r     Radius coordinate [cm]
-      !  aw    fractional critical angular velocity Omega/Omega_crit
+      !  r                   Radius coordinate [cm]
+      !  w_div_w_crit_roche  fractional critical angular velocity Omega/Omega_crit
       ! Output variables:
       !  Correction factor Fp at each meshpoint
       !  Correction factor Ft at each meshpoint
       !  r_polar, r_equatorial at each meshpoint
-      subroutine eval_fp_ft(id, r, aw, fp, ft, r_polar, r_equatorial, report_ierr, ierr)
+      subroutine eval_fp_ft(id, r, w_div_w_crit_roche, fp, ft, r_polar, r_equatorial, report_ierr, ierr)
          use num_lib
          use auto_diff_support
          integer, intent(in) :: id
-         real(dp), intent(in) :: r, aw
+         real(dp), intent(in) :: r, w_div_w_crit_roche
          type(auto_diff_real_star_order1), intent(out) :: fp, ft
          real(dp), intent(inout) :: r_polar, r_equatorial
          logical, intent(in) :: report_ierr
@@ -766,7 +766,7 @@
          logical :: dbg
 
          type(auto_diff_real_1var_order1) :: A_omega, fp_numerator, ft_numerator, &
-            w, w2, w3, w4, w5, w6, w_log_term, fp_temp, ft_temp
+            w_div_wcrit, w2, w3, w4, w5, w6, w_log_term, fp_temp, ft_temp
 
          include 'formats'
 
@@ -777,18 +777,19 @@
          dbg = .false.  ! (s% model_number >= 5)
 
          !Compute fp, ft, re and rp using fits to the Roche geometry of a single star.
-         w = abs(aw)  ! single rotation deformation is symmetric to prograde/retrograde
-         w% d1val1 = 1d0
+         w_div_wcrit = w_div_w_crit_roche
+         w_div_wcrit% d1val1 = 1d0
+         w_div_wcrit = abs(w_div_wcrit)  ! single rotation deformation is symmetric to prograde/retrograde
 
-         w2 = pow2(w)
-         w4 = pow4(w)
-         w6 = pow6(w)
-         w_log_term = log(1d0 - pow(w, log_term_power))
+         w2 = pow2(w_div_wcrit)
+         w4 = pow4(w_div_wcrit)
+         w6 = pow6(w_div_wcrit)
+         w_log_term = log(1d0 - pow(w_div_wcrit, log_term_power))
          ! cannot use real function below because these are auto_diff variables
          A_omega = 1d0 + 0.3293d0 * w4 - 0.4926d0 * w6 - 0.5560d0 * w_log_term
 
          ! fits for fp, ft; Fabry+2022, Eqs. A.10, A.11
-         fp_temp = (1d0 - two_thirds * w2 - 0.2133d0 * w4 - 0.1068d0 * w6) / A_omega
+         fp_temp = (1d0 - two_thirds * w2 + 0.2133d0 * w4 - 0.1068d0 * w6) / A_omega
          ft_temp = (1d0 - 0.07955d0 * w4 - 0.2322d0 * w6) / A_omega
 
          ! re and rp can be derived analytically from w_div_wcrit

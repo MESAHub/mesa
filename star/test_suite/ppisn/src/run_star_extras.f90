@@ -332,10 +332,10 @@
          end if
       end subroutine my_adjust_mdot
 
-      subroutine my_other_eval_fp_ft(id, k, xm, r, rho, aw, fp, ft, r_polar, r_equatorial, report_ierr, ierr)
+      subroutine my_other_eval_fp_ft(id, k, xm, r, rho, omega, fp, ft, r_polar, r_equatorial, report_ierr, ierr)
          use num_lib
          integer, intent(in) :: id, k
-         real(dp), intent(in) :: aw, r, rho, xm
+         real(dp), intent(in) :: omega, r, rho, xm
          type(auto_diff_real_star_order1), intent(out) :: fp, ft
          real(dp), intent(inout) :: r_polar, r_equatorial
          logical, intent(in) :: report_ierr
@@ -345,25 +345,26 @@
          real(dp) :: alpha
 
          type(auto_diff_real_1var_order1) :: A_omega, fp_numerator, ft_numerator, &
-            w, w2, w3, w4, w5, w6, w_log_term, fp_temp, ft_temp
+            w_div_wcrit, w2, w3, w4, w5, w6, w_log_term, fp_temp, ft_temp
 
          ierr = 0
          call star_ptr(id, s, ierr)
          if (ierr /= 0) return
 
-         !Compute fp, ft, re and rp using fits to the Roche geometry of a single star.
-         w = aw
-         w% d1val1 = 1d0
+         ! The hook receives omega, but the Roche fits use omega/omega_crit.
+         w_div_wcrit = s% w_div_w_crit_roche(k)
+         w_div_wcrit% d1val1 = 1d0
+         w_div_wcrit = abs(w_div_wcrit)
 
-         w2 = pow2(w)
-         w4 = pow4(w)
-         w6 = pow6(w)
-         w_log_term = log(1d0 - pow(w, log_term_power))
+         w2 = pow2(w_div_wcrit)
+         w4 = pow4(w_div_wcrit)
+         w6 = pow6(w_div_wcrit)
+         w_log_term = log(1d0 - pow(w_div_wcrit, log_term_power))
          ! cannot use real function below because these are auto_diff variables
          A_omega = 1d0 + 0.3293d0 * w4 - 0.4926d0 * w6 - 0.5560d0 * w_log_term
 
          ! fits for fp, ft; Fabry+2022, Eqs. A.10, A.11
-         fp_temp = (1d0 - two_thirds * w2 - 0.2133d0 * w4 - 0.1068d0 * w6) / A_omega
+         fp_temp = (1d0 - two_thirds * w2 + 0.2133d0 * w4 - 0.1068d0 * w6) / A_omega
          ft_temp = (1d0 - 0.07955d0 * w4 - 0.2322d0 * w6) / A_omega
 
          ! re and rp can be derived analytically from w_div_wcrit

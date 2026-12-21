@@ -88,6 +88,13 @@ Bug Fixes
 Fixes to finite difference stencils in constructing rotational mixing
 coefficients. This leads to smoother, less noisy rotational mixing profiles.
 
+Fixed a sign error in the rotational correction factor :math:`f_P`.
+In ``r25.12.1`` and ``r26.4.1``, this error caused MESA to underestimate
+the effective gravity in rotating models. See
+:ref:`the known bugs entry <rotation_fp_sign_bug>`,
+`gh-1156 <https://github.com/MESAHub/mesa/pull/1156>`_, and
+`gh-1160 <https://github.com/MESAHub/mesa/pull/1160>`_.
+
 The density inversion term in superadiabatic reduction now uses
 ``superad_reduction_Gamma_inv_scale``. Previously it used the scale for
 the Eddington term, ``superad_reduction_Gamma_limit_scale``.
