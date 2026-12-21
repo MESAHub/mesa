@@ -510,13 +510,13 @@
          s% gradT_excess_min_beta = beta
          lambda = 0d0  ! lambda = max over k of Lrad(k)/Ledd(k)
          do k=2,nz
-            ! Lrad/Ledd in hydrostatic balance.  get_Lrad_div_Ledd is noisy just after a remesh
             ! Face reconstruction uses the same T_face but recomputes Peos at the face.
             if (s% use_face_reconstruction .and. s% reconstructed_face_state_valid(k)) then
                Peos_face = s% reconstructed_P_face_ad(k)% val
             else
                Peos_face = get_Peos_face_val(s,k)
             end if
+            ! Lrad/Ledd in hydrostatic balance.  get_Lrad_div_Ledd is noisy just after a remesh
             tmp = 4d0*get_Prad_face_val(s,k)/Peos_face*s% gradT(k)
             if (tmp > lambda) lambda = tmp
          end do
