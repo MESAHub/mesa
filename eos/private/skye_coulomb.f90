@@ -120,8 +120,17 @@ module skye_coulomb
       dF_liq = dF_liq * kT
       dF_sol = dF_sol * kT
 
-      ! Produce a smoothed version of the phase transition to extract the latent heat
-      call decide_phase(dF_liq, dF_sol, kT, temp, rho, dF, phase, latent_ddlnT, latent_ddlnRho)
+      if (GAME%val * Z53 > min_gamma_for_solid .and. dF_liq%d1val1 > dF_sol%d1val1) then
+         ! The liquid has less entropy than the solid only where its fit is extrapolated to T far
+         ! below the melting point, so keep the solid there.
+         dF = dF_sol
+         phase = 1d0
+         latent_ddlnT = 0d0
+         latent_ddlnRho = 0d0
+      else
+         ! Produce a smoothed version of the phase transition to extract the latent heat
+         call decide_phase(dF_liq, dF_sol, kT, temp, rho, dF, phase, latent_ddlnT, latent_ddlnRho)
+      end if
 
       if (dbg) then
          write(*,*) 'GAME',GAME%val,'Phase', phase%val
@@ -269,6 +278,7 @@ module skye_coulomb
    !! to construct the fitting functions. This is done by fixing the probability distribution over states
    !! to its value on the boundary, which then fixes the internal energy and entropy to their boundary values.
    !! The free energy is then just linear in temperature (F = F(boundary) - S(boundary) * (T - T(boundary))),
+   !! except for the solid's quantum correction, which is evaluated at the actual temperature.
    !!
    !! @param LIQSOL Integer specifying the phase: 0 for liquid, 1 for solid
    !! @param temp Temperature (K)
@@ -325,6 +335,11 @@ module skye_coulomb
          ! Compute boundary free energy
          F = ocp_free_energy(LIQSOL, Zion, CMI, g, tp)
 
+         ! For light ions the quantum correction at the boundary is large, and extrapolating it would
+         ! make the solid win at any high T.  So take it out here, and add it at the actual T below.
+         ! The liquid's fit is used for this, as the correction doesn't depend on the phase at high T.
+         if (LIQSOL == 1) F = F - quantum_ocp_liquid_free_energy_correction(tp)
+
          ! Extract derivative at boundary
          dF_dlnT = differentiate_1(F) * temp_boundary
 
@@ -359,6 +374,7 @@ module skye_coulomb
 
          ! Extrapolate
          F = F + (1d0 - temp_boundary / temp) * dF_dlnT
+         if (LIQSOL == 1) F = F + quantum_ocp_liquid_free_energy_correction(TPT)
       end if
 
    end function extrapolate_free_energy
