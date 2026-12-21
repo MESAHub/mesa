@@ -34,7 +34,6 @@ contains
       logical :: rws_flag
       integer :: istep, i, array_length
       real(dp) :: ztr, dv0, rws
-      real(dp) :: ne, nb, qi
       real(dp) :: blast, nlast, vlast, xlast
       real(dp) :: x, xinit, xfinal, dx, dxdid, dxnext
       real(dp), dimension(size) :: y, dydx, yscal

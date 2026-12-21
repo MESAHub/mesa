@@ -60,7 +60,6 @@ program create_table_atm
    real(dp) :: Pgas(num_logg, num_Teff), T(num_logg, num_Teff)
    integer, parameter :: max_iters = 100
    real(dp), parameter :: errtol = 1d-6
-   integer :: iters
 
    !process command line args
    if (COMMAND_ARGUMENT_COUNT() /= 3) then

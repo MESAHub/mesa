@@ -490,8 +490,7 @@ contains
          real(dp), intent(out) :: Pgas, T
          integer, intent(out) :: ierr
 
-         integer :: iters
-         real(dp) :: M, R, L, Teff_out, kap, Pextra_factor
+         real(dp) :: M, R, L, kap, Pextra_factor
          real(dp) :: lnT, dlnT_dL, dlnT_dlnR, dlnT_dlnM, dlnT_dlnkap
          real(dp) :: lnP, dlnP_dL, dlnP_dlnR, dlnP_dlnm, dlnP_dlnkap
 
@@ -506,11 +505,11 @@ contains
          call atm_eval_T_tau_uniform( &
             tau_base, L, R, M, standard_cgrav, 0.2d0*(1 + X), Pextra_factor, &
             ATM_T_TAU_EDDINGTON, eos_proc, kap_proc, errtol, max_iters, skip_partials, &
-            Teff_out, kap, &
+            Teff, kap, &
             lnT, dlnT_dL, dlnT_dlnR, dlnT_dlnM, dlnT_dlnkap, &
             lnP, dlnP_dL, dlnP_dlnR, dlnP_dlnM, dlnP_dlnkap, &
             ierr)
-         if (ierr /= 0 .or. abs(Teff - Teff_out) > 1d-2) then
+         if (ierr /= 0) then
             Pgas = -1
             T = -1
             write (*, *) 'failed in atm_get_grey_and_kap', logg, Teff

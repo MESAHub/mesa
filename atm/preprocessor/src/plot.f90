@@ -41,8 +41,6 @@ contains
                  tmp_version(nZ), ibound(ng, nZ), iZ, text_file_version
 
       real(dp), parameter :: Pfill = 1d2 !used for interpolation in filling missing values
-      real(dp) :: d0, d1, Pinterp_max, Pinterp
-      integer :: i_max, j_max
 
       logical, parameter :: dbg = .false.
 

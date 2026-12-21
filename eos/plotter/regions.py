@@ -1,7 +1,6 @@
 #!/usr/bin/env python
 
 import numpy as np
-import matplotlib as mpl
 import matplotlib.pyplot as plt
 import matplotlib.colors as colors
 
@@ -50,7 +49,7 @@ ax.set_ylim(Yran.min(), Yran.max())
 
 # set up color map (slightly customized to make Skye blue)
 my_colors = np.array(
-    mpl.cm.get_cmap("Accent").colors
+    plt.get_cmap("Accent").colors
 )  # array so that entries are editable
 tmp = my_colors[4].copy()
 my_colors[4] = my_colors[3]
