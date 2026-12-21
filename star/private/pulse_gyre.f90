@@ -230,6 +230,7 @@ contains
        if (k == 1 .AND. .NOT. keep_surface_point) cycle env_loop
 
        call store_point_data_env(j, k, k_a(sg), k_b(sg))
+       if (ierr /= 0) return
        j = j + 1
 
        if (k == k_b(sg)+1) then
@@ -237,6 +238,7 @@ contains
           sg = sg + 1
 
           call store_point_data_env(j, k, k_a(sg), k_b(sg))
+          if (ierr /= 0) return
           j = j + 1
 
        end if
@@ -316,10 +318,14 @@ contains
 
     subroutine store_point_data_env (j, k, k_a, k_b)
 
+      use hydro_vars, only: get_surf_PT
+
       integer, intent(in) :: j
       integer, intent(in) :: k
       integer, intent(in) :: k_a
       integer, intent(in) :: k_b
+
+      real(dp) :: lnT_surf, lnP_surf, dlnT(4), dlnP(4)
 
       ! Store data associated with envelope face k into the point_data
       ! array at position j
@@ -328,13 +334,32 @@ contains
       m(j) = s%m_grav(k)
       L(j) = s%L(k)
 
-      P(j) = eval_face(s%dq, s%Peos, k, 1, s%nz)
+      ! At the surface use the same P and T as the atmosphere boundary.
+      ! Extrapolating from the two outer cells can give negative pressure.
+      if (k == 1 .and. .not. add_atmosphere .and. s%atm_option == 'T_tau' .and. &
+          .not. (s%use_other_surface_PT .or. s%do_starspots .or. s%RSP_flag .or. s%RSP2_flag) .and. &
+          .not. (s%use_compression_outer_BC .or. s%use_fixed_vsurf_outer_BC) .and. &
+          .not. (s%use_fixed_Psurf_outer_BC .or. s%use_zero_Pgas_outer_BC .or. s%use_RSP_L_eqn_outer_BC)) then
+         call get_surf_PT(s, .true., .true., .true., &
+              lnT_surf, dlnT(1), dlnT(2), dlnT(3), dlnT(4), &
+              lnP_surf, dlnP(1), dlnP(2), dlnP(3), dlnP(4), ierr)
+         if (ierr /= 0) return
+         P(j) = exp(lnP_surf)
+         T(j) = exp(lnT_surf)
+         if (is_bad(P(j)) .or. is_bad(T(j))) then
+            write(*,*) 'Nonfinite T_tau surface data in GYRE export'
+            ierr = -1
+            return
+         end if
+      else
+         P(j) = eval_face(s%dq, s%Peos, k, 1, s%nz)
+         T(j) = eval_face(s%dq, s%T, k, 1, s%nz)
+      end if
       if (s%interpolate_rho_for_pulse_data) then
          rho(j) = eval_face(s%dq, s%rho, k, k_a, k_b)
       else
          rho(j) = eval_face_rho(s, k, k_a, k_b)
       end if
-      T(j) = eval_face(s%dq, s%T, k, 1, s%nz)
 
       N2(j) = eval_face_A_ast(s, k, k_a, k_b)*s%grav(k)/s%r(k)
       Gamma_1(j) = eval_face(s%dq, s%gamma1, k, k_a, k_b)
@@ -342,9 +367,17 @@ contains
       delta(j) = eval_face(s%dq, s%chiT, k, k_a, k_b)/eval_face(s%dq, s%chiRho, k, k_a, k_b)
       nabla(j) = s%gradT(k)  ! Not quite right; gradT can be discontinuous
 
-      kap(j) = eval_face(s%dq, s%opacity, k, k_a, k_b)
-      kap_kap_T(j) = eval_face(s%dq, s%d_opacity_dlnT, k, k_a, k_b)
-      kap_kap_rho(j) = eval_face(s%dq, s%d_opacity_dlnd, k, k_a, k_b)
+      if (k == 1) then
+         ! Match the opacity and derivatives used by the MESA surface boundary.
+         ! Extrapolating through a steep opacity gradient can give negative kap.
+         kap(j) = s%opacity(1)
+         kap_kap_T(j) = s%d_opacity_dlnT(1)
+         kap_kap_rho(j) = s%d_opacity_dlnd(1)
+      else
+         kap(j) = eval_face(s%dq, s%opacity, k, k_a, k_b)
+         kap_kap_T(j) = eval_face(s%dq, s%d_opacity_dlnT, k, k_a, k_b)
+         kap_kap_rho(j) = eval_face(s%dq, s%d_opacity_dlnd, k, k_a, k_b)
+      end if
 
       eps_nuc(j) = eval_face(s%dq, s%eps_nuc, k, k_a, k_b)
       eps_eps_T(j) = eval_face(s%dq, s%d_epsnuc_dlnT, k, k_a, k_b)

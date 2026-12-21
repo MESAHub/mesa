@@ -227,6 +227,11 @@ respect to log density and log temperature. See
 Other Changes
 -------------
 
+When ``keep_surface_point_for_pulse_data`` is enabled, GYRE and GSM files
+now use the outermost cell's opacity and opacity derivatives at the surface.
+With a standard ``T_tau`` boundary and no added atmosphere, the surface
+pressure and temperature come from the atmosphere calculation.
+
 `mesa/binary` now no longer copies the binary history columns into the star history by default. Set `append_to_star_history = .true.` to reenable this feature. All binary history data is still saved to `history_name` defined in section `&binary_controls`.
 
 Improvements and bug fixes in MESA's Newton solver allow it to converge with
