@@ -3770,7 +3770,7 @@
 
       ! ::
 
-    skip_rotation_in_convection_zones = .true.
+    skip_rotation_in_convection_zones = .false.
 
 
       ! am_D_mix_factor
