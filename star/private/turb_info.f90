@@ -471,13 +471,13 @@
 
       subroutine set_gradT_excess_alpha(s, ierr)
          use alloc
-         use star_utils, only: get_Lrad_div_Ledd, after_C_burn
+         use star_utils, only: get_Prad_face_val, get_Peos_face_val
          use chem_def, only: ih1, ihe4
          type (star_info), pointer :: s
          integer, intent(out) :: ierr
          real(dp) :: beta, lambda, tmp, alpha, &
-            beta_limit, lambda1, beta1, lambda2, beta2, dlambda, dbeta
-         integer :: k, k_beta, k_lambda, nz, h1, he4
+            beta_limit, lambda1, beta1, lambda2, beta2, dlambda, dbeta, Peos_face
+         integer :: k, nz, h1, he4
          include 'formats'
          ierr = 0
          if (.not. s% okay_to_reduce_gradT_excess) then
@@ -500,23 +500,25 @@
             end if
          end if
          beta = 1d0  ! beta = min over k of Pgas(k)/Peos(k)
-         k_beta = 0
          do k=1,nz
             tmp = s% Pgas(k)/s% Peos(k)
             if (tmp < beta) then
-               k_beta = k
                beta = tmp
             end if
          end do
          beta = beta*(1d0 + s% xa(1,nz))
          s% gradT_excess_min_beta = beta
          lambda = 0d0  ! lambda = max over k of Lrad(k)/Ledd(k)
-         do k=2,k_beta
-            tmp = get_Lrad_div_Ledd(s,k)
-            if (tmp > lambda) then
-               k_lambda = k
-               lambda = tmp
+         do k=2,nz
+            ! Face reconstruction uses the same T_face but recomputes Peos at the face.
+            if (s% use_face_reconstruction .and. s% reconstructed_face_state_valid(k)) then
+               Peos_face = s% reconstructed_P_face_ad(k)% val
+            else
+               Peos_face = get_Peos_face_val(s,k)
             end if
+            ! Lrad/Ledd in hydrostatic balance.  get_Lrad_div_Ledd is noisy just after a remesh
+            tmp = 4d0*get_Prad_face_val(s,k)/Peos_face*s% gradT(k)
+            if (tmp > lambda) lambda = tmp
          end do
          lambda = min(1d0,lambda)
          s% gradT_excess_max_lambda = lambda

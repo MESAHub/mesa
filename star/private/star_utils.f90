@@ -91,6 +91,7 @@
       public :: get_ChiRho_face
       public :: get_ChiT_face
       public :: get_T_face
+      public :: get_Prad_face_val
       public :: get_Peos_face
       public :: get_Peos_face_val
       public :: get_cp_face
@@ -4017,6 +4018,19 @@
          type(auto_diff_real_star_order1) :: Prad_face
          Prad_face = crad*pow4(get_T_face(s,k))/3d0
       end function get_Prad_face
+
+      function get_Prad_face_val(s,k) result(Prad_face)
+         type (star_info), pointer :: s
+         integer, intent(in) :: k
+         real(dp) :: Prad_face, T_face, alfa, beta
+         if (k == 1) then
+            T_face = s% T(k)
+         else
+            call get_face_weights(s, k, alfa, beta)
+            T_face = alfa*s% T(k) + beta*s% T(k-1)
+         end if
+         Prad_face = crad*pow4(T_face)/3d0
+      end function get_Prad_face_val
 
 
       function get_Peos_face(s,k) result(Peos_face)

@@ -92,6 +92,11 @@ The density inversion term in superadiabatic reduction now uses
 ``superad_reduction_Gamma_inv_scale``. Previously it used the scale for
 the Eddington term, ``superad_reduction_Gamma_limit_scale``.
 
+Fixed an issue in MLT++ where the search for the maximum
+:math:`L_{\mathrm{rad}}/L_{\mathrm{Edd}}` was restricted to the region above
+the minimum gas pressure fraction. This could underestimate the
+efficiency of MLT++ and lead to unnecessarily short timesteps in some models.
+
 When ``add_double_points_to_pulse_data`` is enabled, the composition
 gradient used to place double points (see
 :ref:`reference/controls:threshold_grad_mu_for_double_point`) is now
