@@ -48,6 +48,8 @@ GYRE has been upgraded to 9.1.1, the most recent stable release. Changes since t
 
 The `MESA SDK <http://user.astro.wisc.edu/~townsend/static.php?ref=mesasdk>`__ recommended for compiling MESA has been updated to 26.6.1. Although this newer SDK is not required to successfully build MESA, it brings the benefit of restoring the cross-platform bit-for-bit compatibility that MESA once enjoyed (meaning that runs on Linux/Intel, MacOS/Intel and MacOS/ARM give identical results).
 
+The colors module now reads the ``DetectorType=photon|energy`` field in filter files and weights energy-counting filters accordingly; see :doc:`colors/overview`.
+
 Additional controls are available for TDC envelope remeshing:
 
 - ``remesh_for_TDC_pulsations_when_load`` remeshes a model after loading it from a ``.mod`` file.
@@ -114,6 +116,8 @@ Filter transmission is now zero outside the tabulated passband, preventing
 spurious contributions to synthetic magnitudes and photometric zero-points.
 Bolometric magnitudes now include the bolometric flux zero point, correcting
 their absolute scale independently of the Vega, AB, or ST bandpass system.
+
+The shipped blackbody grid ``colors_data/stellar_models/bbody`` now stores the surface flux π·B_λ instead of B_λ, which made its magnitudes 1.243 mag too faint.
 
 The ``colors`` history columns now use the photospheric ``Teff``, ``photosphere_logg``
 and ``photosphere_r`` instead of the outermost-cell ``T(1)``, ``log10(grav(1))`` and

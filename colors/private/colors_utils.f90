@@ -20,7 +20,7 @@
 module colors_utils
    use const_def, only: dp, strlen, mesa_dir
    use colors_def, only: Colors_General_Info, sed_mem_cache_cap
-   use utils_lib, only: mesa_error
+   use utils_lib, only: mesa_error, StrLowCase
 
    implicit none
 
@@ -162,59 +162,90 @@ contains
       close (unit)
    end subroutine load_vega_sed
 
+   ! reads a filter curve; DetectorType=energy in the column-name row (default photon) marks an
+   ! energy-counting curve, converted to photon-counting T/lambda (Bessell & Murphy 2012, eq. A9)
    subroutine load_filter(directory, filter_wavelengths, filter_trans)
       character(len=*), intent(in) :: directory
       real(dp), dimension(:), allocatable, intent(out) :: filter_wavelengths, filter_trans
 
-      character(len=512) :: line
+      character(len=4096) :: line
+      character(len=32) :: detector_type
       integer :: unit, n_rows, status, i
-      real(dp) :: temp_wavelength, temp_trans
+      real(dp) :: temp_wavelength, temp_trans, peak
 
-      open (newunit=unit, file=trim(directory), status='OLD', action='READ', iostat=status)
+      detector_type = "photon"
+
+      open (newunit=unit, file=trim(directory), status="OLD", action="READ", iostat=status)
       if (status /= 0) then
          print *, "Error: Could not open file ", trim(directory)
          call mesa_error(__FILE__, __LINE__)
       end if
 
-      read (unit, '(A)', iostat=status) line
-      if (status /= 0) then
-         print *, "Error: Could not read the file", trim(directory)
-         call mesa_error(__FILE__, __LINE__)
-      end if
-
+      ! pass 1: header fields and number of data rows (the column-name row is not numeric)
       n_rows = 0
       do
          read (unit, '(A)', iostat=status) line
          if (status /= 0) exit
-         n_rows = n_rows + 1
+         if (line(1:1) == "#") cycle
+         read (line, *, iostat=status) temp_wavelength, temp_trans
+         if (status == 0) then
+            n_rows = n_rows + 1
+         else
+            call read_row_field(line, "DetectorType", detector_type)
+         end if
       end do
+
+      if (n_rows == 0) then
+         print *, "Error: no data rows in filter file ", trim(directory)
+         call mesa_error(__FILE__, __LINE__)
+      end if
+
+      if (detector_type /= "photon" .and. detector_type /= "energy") then
+         print *, "Warning: unknown DetectorType '", trim(detector_type), "' in ", trim(directory), "; assuming photon"
+         detector_type = "photon"
+      end if
 
       allocate (filter_wavelengths(n_rows))
       allocate (filter_trans(n_rows))
 
-      ! rewind to the first non-comment line
+      ! pass 2: read data
       rewind (unit)
-      do
-         read (unit, '(A)', iostat=status) line
-         if (status /= 0) then
-            print *, "Error: Could not rewind file", trim(directory)
-            call mesa_error(__FILE__, __LINE__)
-         end if
-         if (line(1:1) /= "#") exit
-      end do
-
       i = 0
       do
-         read (unit, *, iostat=status) temp_wavelength, temp_trans
+         read (unit, '(A)', iostat=status) line
          if (status /= 0) exit
+         if (line(1:1) == "#") cycle
+         read (line, *, iostat=status) temp_wavelength, temp_trans
+         if (status /= 0) cycle
          i = i + 1
-
          filter_wavelengths(i) = temp_wavelength
          filter_trans(i) = temp_trans
       end do
 
       close (unit)
+
+      if (detector_type == "energy") then
+         peak = maxval(filter_trans)
+         where (filter_wavelengths > 0.0_dp) filter_trans = filter_trans/filter_wavelengths
+         if (maxval(filter_trans) > 0.0_dp) filter_trans = filter_trans*(peak/maxval(filter_trans))
+      end if
    end subroutine load_filter
+
+   ! sets value to the lower-cased value of the ";key=" item in line, else of the ",key=" item, if any
+   subroutine read_row_field(line, key, value)
+      character(len=*), intent(in) :: line, key
+      character(len=*), intent(inout) :: value
+
+      integer :: i, j
+
+      i = index(line, ";"//key//"=")
+      if (i == 0) i = index(line, ","//key//"=")
+      if (i == 0) return
+      i = i + len(key) + 2
+      j = scan(line(i:), ";, "//char(13)) - 1
+      if (j < 0) j = len_trim(line(i:))
+      value = StrLowCase(line(i:i + j - 1))
+   end subroutine read_row_field
 
    ! parses a csv lookup table mapping atmosphere grid parameters to SED filenames
    subroutine load_lookup_table(lookup_file, lookup_table, out_file_names, &
