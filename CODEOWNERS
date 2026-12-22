@@ -42,6 +42,7 @@ star/private/tdc_hydro*.f90 @Debraheem
 star/private/turb_info.f90 @Debraheem
 star/private/turb_support.f90 @Debraheem
 star/private/phase_separation.f90 @evbauer
+star/private/rotation_mix_info.f90 @astrobarker
 
 ### Test suite cases ###
 

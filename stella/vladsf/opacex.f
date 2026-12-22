@@ -73,7 +73,7 @@ C      pointer (ptrgff, gff)
       save init, lopinit
 
 
-      data pi/3.141592653589793d+00/, fourpi/12.5637061d+00/
+      data pi/3.141592653589793d+00/
       data bc/1.380626d-16/, h/6.626205d-27/, hev/4.1357d-15/
       data c/2.997925d+10/, elecxsec/6.6524d-25/
       data evtoerg/1.6022d-12/, a/7.56464d-15/

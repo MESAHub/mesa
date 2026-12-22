@@ -283,12 +283,12 @@ shmesa_extras () {
         rse=$1
     fi
 
-    local contents=$(cat "$MESA_DIR/include/standard_run_star_extras.inc")
+    local contents=$(cat "$MESA_DIR/star/job/standard_run_star_extras.inc")
     if [[ -z $contents ]]; then
-        echo "Cannot find $MESA_DIR/include/standard_run_star_extras.inc"
+        echo "Cannot find $MESA_DIR/star/job/standard_run_star_extras.inc"
         return 1
     fi
-    contents=$(perl -pe 's/:/\\:/g; s/\n/\\n/g' "$MESA_DIR/include/standard_run_star_extras.inc")
+    contents=$(perl -pe 's/:/\\:/g; s/\n/\\n/g' "$MESA_DIR/star/job/standard_run_star_extras.inc")
 
     backup_copy "$rse" "$rse".bak
     perl -i -pe "s|^[ \t]*include 'standard_run_star_extras.inc'|$contents|g" "$rse"
