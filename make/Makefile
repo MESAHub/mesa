@@ -57,5 +57,9 @@ ifeq ($(NOCOMPILE),)
 
 endif
 
+define clean-target
 $(MODULE_NAME)-clean:
 	@rm -rf $(BUILD_DIR_MODULE)
+endef
+
+$(eval $(clean-target))

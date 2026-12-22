@@ -1,9 +1,5 @@
 include $(MAKE_DIR)/defaults-module.mk
 
-FFLAGS += -fno-check=bounds
-
-# Build
-
 MODULE_NAME := adipls
 SRCS := adipack.c/adipls/adipls.c.d.f \
         adipack.c/adipls/adirhs.c.d.f \

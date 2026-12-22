@@ -25,7 +25,7 @@ ifeq ($(LIB_NAMES),)
 endif
 LIB_NAMES_$(MODULE_NAME) := $(LIB_NAMES)
 OBJ_OUT := $(patsubst %,$(BUILD_DIR_MODULE)/lib/lib%.$(LIB_EXT),$(LIB_NAMES))
-INSTALL_COMMANDS += install-lib
+INSTALL_COMMANDS += $(MODULE_NAME)-install-lib
 
 define lib
 $(OBJ_OUT): $(OBJS) $(BUILD_DIR_MODULE)/pkg-config-libs $(LIB_TOOL_DEPS) | $(BUILD_DIR_MODULE)/lib/.

@@ -8,8 +8,8 @@ BINTYPE := executable
 
 include $(MAKE_DIR)/Makefile
 
-eos-plot: $(OBJ_OUT)
-	cd $(MODULE_PATH_eos-plotter);../../$(OBJ_OUT)
+eos-plot: $(BUILD_DIR_eos-plotter)/bin/eos-plotter
+	cd $(MODULE_PATH_eos-plotter);../../$<
 	cd $(MODULE_PATH_eos-plotter);./regions.py
 	cd $(MODULE_PATH_eos-plotter);./plotter.py
 

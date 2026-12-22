@@ -2,6 +2,8 @@ ifeq ($(MESA_DIR),)
   $(error MESA_DIR environment variable is not set)
 endif
 
+include $(MESA_DIR)/make/build-settings.mk
+
 MODULE_NAME := star
 SRCS := \
    src/run.f90

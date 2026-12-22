@@ -2,7 +2,7 @@ ifeq ($(EXEC_NAME),)
   EXEC_NAME := $(MODULE_NAME)
 endif
 OBJ_OUT := $(BUILD_DIR_MODULE)/bin/$(EXEC_NAME)
-INSTALL_COMMANDS += install-exec
+INSTALL_COMMANDS += $(MODULE_NAME)-install-exec
 
 ifeq ($(DYNAMIC),yes)
   LINKER_ARGS := convert-linker-rpath

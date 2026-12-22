@@ -1,3 +1,5 @@
+ifneq ($(BUILD_SETTINGS_LOADED),yes)
+
 BUILD_DIR ?= build
 COMPILER ?= gfortran
 PROFILE ?= release-with-dbg-info
@@ -23,4 +25,6 @@ ifneq ($(MESASDK_ROOT),)
   else
     PKG_CONFIG_FLAGS += --define-variable=math_slot=default
   endif
+endif
+BUILD_SETTINGS_LOADED := yes
 endif
