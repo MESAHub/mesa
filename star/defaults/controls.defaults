@@ -3535,6 +3535,8 @@
       ! Check for small convection zones with total height less than mixing length
       ! and redo with reduced ``mixing_length_alpha`` to make ``mixing_length <= dr``.
 
+      ! This control does not support the ``other_alpha_mlt`` hook.
+
       ! ::
 
     redo_conv_for_dr_lt_mixing_length = .false.
