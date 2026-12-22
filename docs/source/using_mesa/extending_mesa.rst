@@ -46,7 +46,7 @@ working copy of MESA, and not to MESA as a whole, we want to replace
 this include statement with the contents of the included file.
 
 Delete the aforementioned include line and insert the contents of
-``$MESA_DIR/include/standard_run_star_extras.inc``.
+``$MESA_DIR/star/job/standard_run_star_extras.inc``.
 
 Before we make any changes, we should check that the code compiles.
 
