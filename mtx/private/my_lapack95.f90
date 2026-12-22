@@ -265,8 +265,8 @@
             call my_getf2_5_by_5(a, lda, ipiv, sfmin, info)
             return
          end if
+         info = 0
          do j = 1, m
-            info = 0
             jp = j - 1 + maxloc(abs(a(j:lda,j)),dim=1)
             ipiv( j ) = jp
             if( a( jp, j )/=zero ) then
