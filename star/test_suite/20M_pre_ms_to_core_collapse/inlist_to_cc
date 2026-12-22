@@ -14,6 +14,7 @@
 / ! end of star_job namelist
 
 &eos
+      mass_fraction_limit_for_skye = 1d-16
 / ! end of eos namelist
 
 &kap
@@ -56,8 +57,15 @@ ignore_too_large_correction = .true. ! for conv_vel's
 ! mixing
 
 ! timesteps
-      limit_for_rel_error_in_energy_conservation = 1d-3
-      hard_limit_for_rel_error_in_energy_conservation = 1d-2
+
+      ! Relax the energy error limits on timesteps for core collapse. 
+      ! If one is concerned about energy conservation, tighten these limits
+      ! and the solver residual tolerances (see inlist_common). 
+      ! Be careful, some timesteps can be difficult or impossible to converge
+      ! with tight energy constraints.
+      max_abs_rel_run_E_err = 1d99 ! this is the MESA default (same as -1)
+      limit_for_rel_error_in_energy_conservation = 1d99 ! default is 1d-3
+      hard_limit_for_rel_error_in_energy_conservation = 1d99 ! default is 1d-4
 
       delta_XSi_cntr_limit = 0.0025
 
@@ -65,6 +73,9 @@ ignore_too_large_correction = .true. ! for conv_vel's
 ! mesh
 
 ! solver
+
+      gold_tol_residual_norm3 = 1d-5
+      gold_tol_max_residual3 = 1d-3
 
       calculate_Brunt_B = .true.     ! needed for tau_conv
       max_q_for_conv_timescale = 0.2d0

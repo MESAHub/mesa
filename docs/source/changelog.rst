@@ -48,11 +48,22 @@ GYRE has been upgraded to 9.1.1, the most recent stable release. Changes since t
 
 The `MESA SDK <http://user.astro.wisc.edu/~townsend/static.php?ref=mesasdk>`__ recommended for compiling MESA has been updated to 26.6.1. Although this newer SDK is not required to successfully build MESA, it brings the benefit of restoring the cross-platform bit-for-bit compatibility that MESA once enjoyed (meaning that runs on Linux/Intel, MacOS/Intel and MacOS/ARM give identical results).
 
+The colors module now reads the ``DetectorType=photon|energy`` field in filter files and weights energy-counting filters accordingly; see :doc:`colors/overview`.
+
 Additional controls are available for TDC envelope remeshing:
 
 - ``remesh_for_TDC_pulsations_when_load`` remeshes a model after loading it from a ``.mod`` file.
 - ``TDC_hydro_nz_inner`` adds geometrically spaced zones near the inner boundary.
 - ``TDC_hydro_nz_T_gradient`` adds zones according to the variation in ``logT`` below ``TDC_hydro_T_anchor`` while retaining the mass-based mesh.
+
+Users can now set
+:ref:`superad_reduction_use_turnover_limit = .true. <reference/controls:superad_reduction_use_turnover_limit>`
+to limit how quickly superadiabatic reduction enhances convective transport. A passing wave
+can briefly push a layer toward its local Eddington limit or a density inversion.
+The limiter lets the enhancement build over a local convective turnover time,
+so a brief disturbance produces only part of the response to sustained driving.
+With either setting, the reduction applies below :math:`10^8\,\mathrm{K}` by
+default. Set :ref:`reference/controls:superad_reduction_max_logT` to change this cutoff.
 
 PGSTAR HR diagrams can now show labeled lines of constant stellar radius.
 Set ``show_HR_radius_lines = .true.`` in ``&pgstar`` to enable them (default
@@ -60,6 +71,7 @@ Set ``show_HR_radius_lines = .true.`` in ``&pgstar`` to enable them (default
 `gh-1091 <https://github.com/MESAHub/mesa/pull/1091>`_.
 
 Additional ``pgstar`` plots to visualize residuals of equations:
+
 - Kippenhahn-style diagram (with mass on the y-axis and model number on the x-axis) colored by ``safe_log10(maxval(abs(s%equ(1:neq, k))))``, which is the logarithm of the absolute value of the biggest residual at cell ``k`` for the *accepted* iteration of MESA's Newton-Raphson solver. The y-axis can be mass, logR, or tau.
 - Time evolution of the maximum residual across mesh points for each structure equation (ignores chemical composition equations). See ``Kipp_residuals_*`` and ``Max_eq_resid_*`` in ``pgstar.defaults``
 
@@ -73,6 +85,41 @@ conserving total angular momentum. See
 Bug Fixes
 ---------
 
+Fixes to finite difference stencils in constructing rotational mixing
+coefficients. This leads to smoother, less noisy rotational mixing profiles.
+
+Fixed a sign error in the rotational correction factor :math:`f_P`.
+In ``r25.12.1`` and ``r26.4.1``, this error caused MESA to underestimate
+the effective gravity in rotating models. See
+:ref:`the known bugs entry <rotation_fp_sign_bug>`,
+`gh-1156 <https://github.com/MESAHub/mesa/pull/1156>`_, and
+`gh-1160 <https://github.com/MESAHub/mesa/pull/1160>`_.
+
+The density inversion term in superadiabatic reduction now uses
+``superad_reduction_Gamma_inv_scale``. Previously it used the scale for
+the Eddington term, ``superad_reduction_Gamma_limit_scale``.
+
+Fixed an issue in MLT++ where the search for the maximum
+:math:`L_{\mathrm{rad}}/L_{\mathrm{Edd}}` was restricted to the region above
+the minimum gas pressure fraction. This could underestimate the
+efficiency of MLT++ and lead to unnecessarily short timesteps in some models.
+
+Fixed a bug in ``binary`` where tidal circularization used ``Ftid_1``
+for both stars. The contribution from the second star now uses ``Ftid_2``.
+
+When ``add_double_points_to_pulse_data`` is enabled, the composition
+gradient used to place double points (see
+:ref:`reference/controls:threshold_grad_mu_for_double_point`) is now
+evaluated from the mean molecular weight of the composition alone,
+``abar/(1 + zbar)``, rather than from ``mu`` (which includes the free
+electrons supplied by the EOS). Previously, partial ionization zones
+could trigger double points where the composition is uniform,
+introducing spurious density discontinuities into exported pulsation
+models; as faces crossed the threshold from one model to the next,
+oscillation frequencies could jump discontinuously. Pulsation models
+with double points may therefore differ from those written by earlier
+versions.
+
 Fixed a regex parsing issue in `shmesa change` that prevented controls like
 `x_ctrl(1)` from being parsed correctly.
 
@@ -84,6 +131,8 @@ Filter transmission is now zero outside the tabulated passband, preventing
 spurious contributions to synthetic magnitudes and photometric zero-points.
 Bolometric magnitudes now include the bolometric flux zero point, correcting
 their absolute scale independently of the Vega, AB, or ST bandpass system.
+
+The shipped blackbody grid ``colors_data/stellar_models/bbody`` now stores the surface flux π·B_λ instead of B_λ, which made its magnitudes 1.243 mag too faint.
 
 The ``colors`` history columns now use the photospheric ``Teff``, ``photosphere_logg``
 and ``photosphere_r`` instead of the outermost-cell ``T(1)``, ``log10(grav(1))`` and
@@ -164,7 +213,11 @@ Fixed a small bug where diffusive overshooting (overmixing) routines did not
 respect changes to the mixing length set by ``other_alpha_mlt``, and used the
 ``mixing_length_alpha`` instead. See `gh-1003 <https://github.com/MESAHub/mesa/pull/1003>`_.
 
-The parameter ``report_max_infall_inside_fe_core`` was ignored in versions r25.12.1 and r26.4.1 and always had it's default value. See `gh-981 https://github.com/MESAHub/mesa/pull/981`_.
+Fixed a bug where the MLT/TDC solution ignored the mixing length set by
+``other_alpha_mlt``, and used ``mixing_length_alpha`` instead (broken since
+r21.12.1). See `gh-1169 <https://github.com/MESAHub/mesa/issues/1169>`_.
+
+The parameter ``report_max_infall_inside_fe_core`` was ignored in versions r25.12.1 and r26.4.1 and always had it's default value. See `gh-981 <https://github.com/MESAHub/mesa/pull/981>`_.
 
 ``fe_core_infall_limit`` now obeys ``when_to_stop_rtol`` and ``when_to_stop_atol`` again (broken since r11532).
 
@@ -180,6 +233,8 @@ respect to log density and log temperature. See
 
 Other Changes
 -------------
+
+The default for ``skip_rotation_in_convection_zones`` has changed from ``.false.`` to ``.true.``.
 
 `mesa/binary` now no longer copies the binary history columns into the star history by default. Set `append_to_star_history = .true.` to reenable this feature. All binary history data is still saved to `history_name` defined in section `&binary_controls`.
 

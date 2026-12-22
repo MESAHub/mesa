@@ -124,12 +124,13 @@
 ! superadiabatic convection routines, it's a choice:
       
       ! superadiabatic reduction, implicit, new
-      use_superad_reduction = .false.
+      use_superad_reduction = .true.
       superad_reduction_Gamma_limit = 0.3d0 ! default is 0.5d0
       superad_reduction_Gamma_limit_scale = 5d0
       superad_reduction_Gamma_inv_scale = 5d0
-      superad_reduction_diff_grads_limit = 1d-2 ! default is 1d-3
+      superad_reduction_diff_grads_limit = 1d-4
       superad_reduction_limit = -1d0
+      superad_reduction_use_turnover_limit = .true.
 
 
       ! MLT ++, explicit, well tested
@@ -310,6 +311,7 @@
       fix_d_eos_dxa_partials = .false.
 
       use_gold_tolerances = .true.
+      solver_use_T_reference = .true.
       tol_correction_high_T_limit = 1d9 ! Switch to lower tol at high temp for large Mass
       gold_solver_iters_timestep_limit = 20
 
@@ -320,7 +322,6 @@
       convergence_ignore_equL_residuals = .false.
       make_gradr_sticky_in_solver_iters = .true.
       xa_scale = 1d-5
-      iter_for_resid_tol2 = 10
       min_timestep_limit = 1d-12 ! (seconds) ! 1d-20 if things are sticky
 
       warn_rates_for_high_temp = .true.

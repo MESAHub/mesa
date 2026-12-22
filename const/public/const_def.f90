@@ -50,6 +50,7 @@ module const_def
    real(dp), parameter :: ln3 = 1.0986122886681096D+00  ! = log(3d0)
    real(dp), parameter :: lnPi = 1.14472988584940017414343_dp  ! = log(pi)
    real(dp), parameter :: ln10 = 2.3025850929940455_dp  ! = log(10d0)
+   real(qp), parameter :: ln10_qp = 2.3025850929940456840179914546843642076_qp
    real(dp), parameter :: iln10 = 0.43429448190325187_dp  ! = 1d0/log(10d0)
    real(dp), parameter :: a2rad = pi/180.0d0  ! angle to radians
    real(dp), parameter :: rad2a = 180.0d0/pi  ! radians to angle

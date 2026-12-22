@@ -330,7 +330,9 @@
 
          end do
 
-         if (j > 1) then
+         ! When both indices reach the surface, use side to determine
+         ! which mesh still has unmatched mass.
+         if (side == 1) then
             do i=j,1,-1
                ranges(counter,1) = i
                ranges(counter,2) = 0

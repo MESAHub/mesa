@@ -626,7 +626,7 @@
          w_d_wc00 = wrap_w_div_wc_00(s, k)
          w4_d_wc00 = pow4(w_d_wc00)
          w6_d_wc00 = pow6(w_d_wc00)
-         w_log_term_d_wc00 = log(1d0 - pow(w_d_wc00, log_term_power))
+         w_log_term_d_wc00 = log(1d0 - pow(abs(w_d_wc00), log_term_power))
          A_ad = 1d0 + 0.3293d0 * w4_d_wc00 - 0.4926d0 * w6_d_wc00 - 0.5560d0 * w_log_term_d_wc00
          C_ad = 1d0 + 17d0 / 60d0 * pow2(w_d_wc00) + 0.4010d0 * w4_d_wc00 - 0.8606d0 * w6_d_wc00 &
                                                                            - 0.9305d0 * w_log_term_d_wc00

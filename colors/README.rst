@@ -79,6 +79,8 @@ For each filter, the in-band flux is computed by integrating the product of the 
 
    F_band = ∫ F_observed(λ) × T(λ) × λ dλ  /  ∫ T(λ) × λ dλ
 
+where T is the photon-counting response (see `Filter files (.dat)`_ for energy-counting curves).
+
 The synthetic magnitude is then:
 
 .. code-block:: text
@@ -174,12 +176,15 @@ An unformatted Fortran binary file produced by SED_Tools. It encodes the full at
 Filter files (.dat)
 -------------------
 
-Two-column text files, one row per wavelength point. Lines beginning with ``#`` are treated as comments and skipped:
+Comma-separated ``Wavelength,Transmission`` files written by SED_Tools, with wavelength in Å and ``Key=value`` metadata after the column names:
 
 .. code-block:: text
 
-   # optional comment lines
-   wavelength(Å)   transmission(0–1)
+   Wavelength,Transmission,FilterID=GAIA/GAIA3.G;DetectorType=photon;DetectorTypeSource=svo;WavelengthUnit=Angstrom
+   3200.0,2.37e-08
+   ...
+
+``DetectorType=energy`` marks an energy-counting curve (e.g. Johnson, 2MASS), which MESA converts to T(λ)/λ; ``photon`` or no field means photon-counting.
 
 The instrument directory must also contain an index file whose name matches the instrument (e.g. ``Johnson``), listing one filter filename per line. The module loads every filter listed in this index.
 

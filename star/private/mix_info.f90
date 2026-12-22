@@ -50,7 +50,7 @@
          ! overshooting can also be added.    and rotation mixing.
          use rates_def, only: i_rate
          use chem_def, only: ipp, icno, i3alf, ih1, ihe4, ic12
-         use star_utils, only: start_time, update_time
+         use star_utils, only: start_time, update_time, get_local_mixing_types
          use overshoot, only: add_overshooting
          use predictive_mix, only: add_predictive_mixing
          use auto_diff_support, only: get_RSP2_conv_velocity
@@ -60,7 +60,7 @@
 
          integer :: nz, k, max_conv_bdy, max_mix_bdy, k_Tmax, i_h1, i_he4, i_c12
          real(dp) :: rho_face, f, Tmax, min_conv_vel_for_convective_mixing_type, &
-            region_bottom_q, region_top_q, L_val
+            region_bottom_q, region_top_q
          real(dp), allocatable, dimension(:) :: eps_h, eps_he, eps_z, cdc_factor
 
          logical :: RSP2_or_RSP
@@ -107,11 +107,7 @@
 
          allocate(eps_h(nz), eps_he(nz), eps_z(nz), cdc_factor(nz))
 
-         if (.not. RSP2_or_RSP) then
-            do k = 1, nz
-               s% mixing_type(k) = s% mlt_mixing_type(k)
-            end do
-         end if
+         call get_local_mixing_types(s, s% mixing_type(1:nz))
 
          cdc_factor(1) = 1d0
          do k = 2, nz
@@ -123,7 +119,6 @@
 
          if (s% RSP_flag) then
             do k = 1, nz
-               s% mixing_type(k) = no_mixing
                s% D_mix(k) = 0d0
                s% cdc(k) = 0d0
                s% conv_vel(k) = 0d0
@@ -133,16 +128,6 @@
                s% conv_vel(k) = get_RSP2_conv_velocity(s,k)
                s% D_mix(k) = s% conv_vel(k)*s% mixing_length_alpha*s% Hp_face(k)/3d0
                s% cdc(k) = cdc_factor(k)*s% D_mix(k)
-               L_val = max(1d-99,abs(s% L(k)))
-               if (abs(s% Lt(k)) > &
-                     L_val*s% RSP2_min_Lt_div_L_for_overshooting_mixing_type) then
-                  s% mixing_type(k) = overshoot_mixing
-               else if (abs(s% Lc(k)) > &
-                     L_val*s% RSP2_min_Lc_div_L_for_convective_mixing_type) then
-                  s% mixing_type(k) = convective_mixing
-               else
-                  s% mixing_type(k) = no_mixing
-               end if
             end do
          else
             do k = 1, nz
@@ -1572,7 +1557,7 @@
          integer, intent(out) :: ierr
 
          integer :: k, nz
-         logical :: set_min_am_nu_non_rot, okay
+         logical :: set_min_am_nu_non_rot, okay, skip_rotation(s% nz)
          real(dp) :: &
             am_nu_visc_factor, &
             am_nu_DSI_factor, &
@@ -1590,7 +1575,7 @@
          ierr = 0
          nz = s% nz
 
-         call set_rotation_mixing_info(s, ierr)
+         call set_rotation_mixing_info(s, ierr, skip_rotation)
          if (ierr /= 0) then
             if (s% report_ierr) &
                write(*,*) 'update_rotation_mixing_info failed in call to set_rotation_mixing_info'
@@ -1840,14 +1825,16 @@
                   allocate(sig(nz), rhs(nz), d(nz), du(nz), dl(nz), bp(nz), vp(nz), xp(nz), x(nz))
 
                   if (s% smooth_am_nu_rot > 0) then
-                     call smooth_for_rotation(s, s% am_nu_rot, s% smooth_am_nu_rot, sig)
+                     call smooth_for_rotation(s, s% am_nu_rot, s% smooth_am_nu_rot, sig, skip_rotation)
                   end if
 
                   if (s% nu_omega_mixing_rate > 0d0 .and. s% dt > 0) then  ! mix am_nu_rot
 
                      rate = min(s% nu_omega_mixing_rate, 1d0/dt)
                      do k=2,nz-1
-                        if (s% am_nu_rot(k) == 0 .or. s% am_nu_rot(k+1) == 0) then
+                        ! Microscopic viscosity can be nonzero even on an excluded face.
+                        if (skip_rotation(k) .or. skip_rotation(k+1) .or. &
+                            s% am_nu_rot(k) == 0 .or. s% am_nu_rot(k+1) == 0) then
                            sig(k) = 0
                         else if ((.not. s% nu_omega_mixing_across_convection_boundary) .and. &
                            s% mixing_type(k) /= convective_mixing .and. &

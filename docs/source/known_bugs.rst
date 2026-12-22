@@ -13,6 +13,24 @@ issue, but it may not be complete.
 r26.4.1
 =======
 
+.. _rotation_fp_sign_bug:
+
+Star: rotational correction to effective gravity
+------------------------------------------------
+
+In ``r25.12.1`` and ``r26.4.1``, the fit for the rotational correction
+factor :math:`f_P` in ``eval_fp_ft`` had the wrong sign for the :math:`w^4`
+term, where :math:`w = \Omega/\Omega_{\rm crit}`. This caused MESA to
+underestimate the effective gravity, particularly in rapidly rotating
+models. For example, at :math:`w = 0.6`, the fit gave :math:`f_P = 0.691`
+instead of :math:`0.744`.
+
+To apply the fix to either release, change ``- 0.2133d0 * w4`` to
+``+ 0.2133d0 * w4`` in ``star/private/hydro_rotation.f90``.
+
+See `gh-1156 <https://github.com/MESAHub/mesa/pull/1156>`_ and
+`gh-1160 <https://github.com/MESAHub/mesa/pull/1160>`_.
+
 .. _skye_ion_offset_normalization_bug:
 
 EOS: Skye ionization energy offset normalization
@@ -184,7 +202,7 @@ interval. This is fixed after ``r26.4.1``.
 Controls: ``report_max_infall_inside_fe_core`` is ignored
 ---------------------------------------------------------
 
-The parameter ``report_max_infall_inside_fe_core`` was ignored in versions r25.12.1 and r26.4.1 and always had it's default value. See `gh-981 https://github.com/MESAHub/mesa/pull/981`_.
+The parameter ``report_max_infall_inside_fe_core`` was ignored in versions r25.12.1 and r26.4.1 and always had it's default value. See `gh-981 <https://github.com/MESAHub/mesa/pull/981>`_.
 
 r25.12.1
 ========

@@ -117,10 +117,10 @@
 
        if (b% point_mass_i /= 1) then
           if (b% circ_type_1 == "Hut_conv") then
-             b% edot_tidal = edot_tidal_Hut(b, b% s1, .true., ierr)
+             b% edot_tidal = edot_tidal_Hut(b, b% s1, .true., b% Ftid_1, ierr)
              if(ierr/=0) return
           else if (b% circ_type_1 == "Hut_rad") then
-             b% edot_tidal = edot_tidal_Hut(b, b% s1, .false., ierr)
+             b% edot_tidal = edot_tidal_Hut(b, b% s1, .false., b% Ftid_1, ierr)
              if(ierr/=0) return
           else
              write(*,*) "Unrecognized circ_type_1", b% circ_type_1
@@ -128,10 +128,10 @@
        end if
        if (b% point_mass_i /= 2) then
           if (b% circ_type_2 == "Hut_conv") then
-             b% edot_tidal = b% edot_tidal + edot_tidal_Hut(b, b% s2, .true., ierr)
+             b% edot_tidal = b% edot_tidal + edot_tidal_Hut(b, b% s2, .true., b% Ftid_2, ierr)
              if(ierr/=0) return
           else if (b% circ_type_2 == "Hut_rad") then
-             b% edot_tidal = b% edot_tidal + edot_tidal_Hut(b, b% s2, .false., ierr)
+             b% edot_tidal = b% edot_tidal + edot_tidal_Hut(b, b% s2, .false., b% Ftid_2, ierr)
              if(ierr/=0) return
           else
              write(*,*) "Unrecognized circ_type_2", b% circ_type_2
@@ -143,10 +143,11 @@
        end if
     end subroutine edot_tidal
 
-    real(dp) function edot_tidal_Hut(b, s, has_convective_envelope, ierr) result(edot_tidal)
+    real(dp) function edot_tidal_Hut(b, s, has_convective_envelope, Ftid, ierr) result(edot_tidal)
        type (binary_info), pointer :: b
        type (star_info), pointer :: s
        logical, intent(in) :: has_convective_envelope
+       real(dp), intent(in) :: Ftid
        real(dp) :: m, porb, r_phot, osep, qratio, omega_s, omega_sync, kdivt
        integer, intent(out) :: ierr
 
@@ -169,7 +170,7 @@
 
        ! eq. (10) of Hut, P. 1981, A&A, 99, 126
        edot_tidal = -27.0d0*qratio*(1+qratio)*pow8(r_phot/osep) &
-           * b% eccentricity*pow(1-pow2(b% eccentricity),-6.5d0)*b% Ftid_1
+           * b% eccentricity*pow(1-pow2(b% eccentricity),-6.5d0)*Ftid
        ! add multiplication by (k/T), eq. (29) of Hurley et al. 2002
        kdivt = k_div_T(b, s, has_convective_envelope, ierr)
        if(ierr/=0) return
