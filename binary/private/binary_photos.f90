@@ -254,6 +254,7 @@ contains
          b% ixtra(:), b% ixtra_old(:), &
          b% xtra(:), b% xtra_old(:), &
          b% lxtra(:), b% lxtra_old(:)
+      if (failed('binary state')) return
 
       read(iounit, iostat = ierr) len_history_col_spec
       if (failed('len_history_col_spec')) return
@@ -300,6 +301,7 @@ contains
          if (ierr /= 0) stop "error during allocation in binary_photo_read"
          read(iounit, iostat = ierr) &
             b% CE_m(:), b% CE_entropy(:), b% CE_U_in(:), b% CE_U_out(:), b% CE_Omega_in(:), b% CE_Omega_out(:)
+         if (failed('CE arrays')) return
       end if
 
       call b% other_binary_photo_read(binary_id, iounit, ierr)

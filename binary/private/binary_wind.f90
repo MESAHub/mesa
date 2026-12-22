@@ -132,21 +132,24 @@
       type (binary_info), pointer :: b
       type (star_info), pointer :: s
 
-      ! Tidaly enhance wind mass loss as described by
-      ! Tout & Eggleton 1988,MNRAS,231,823 (eq. 2)
+      ! Tidally enhanced wind mass loss from Tout & Eggleton (1988, MNRAS, 231, 823, eq. 2).
       real(dp) :: B_wind  ! enhancement parameter, B in eq. 2
       integer :: i, s_i
       real(dp) :: dm
       real(dp), DIMENSION(b% anomaly_steps):: rl_d, r_rl, mdot
 
-      if (s% id == b% s1% id) then
+      ! Select the wind controls for this star. A restart may have only star 2.
+      s_i = 2
+      if (b% have_star_1) then
+         if (s% id == b% star_ids(1)) s_i = 1
+      end if
+
+      if (s_i == 1) then
          if (.not. b% do_enhance_wind_1) return
          B_wind = b% tout_B_wind_1
-         s_i = 1
       else
          if (.not. b% do_enhance_wind_2) return
          B_wind = b% tout_B_wind_2
-         s_i = 2
       end if
 
       do i = 1,b% anomaly_steps  !limit radius / roche lobe

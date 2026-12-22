@@ -518,8 +518,14 @@
             end if
          end if
 
-         ! store all variables into "old"
+         call binary_set_old_to_current(b)
 
+      end function binary_finish_step
+
+      subroutine binary_set_old_to_current(b)
+         type (binary_info), pointer :: b
+
+         ! Save the binary state for a retry or redo without updating change_factor.
          b% model_number_old = b% model_number
          b% binary_age_old = b% binary_age
          b% mtransfer_rate_old = b% mtransfer_rate
@@ -567,7 +573,7 @@
          b% xtra_old(:) = b% xtra(:)
          b% lxtra_old(:) = b% lxtra(:)
 
-      end function binary_finish_step
+      end subroutine binary_set_old_to_current
 
       integer function binary_prepare_to_redo(b)
          type (binary_info), pointer :: b
