@@ -858,7 +858,8 @@ contains
     restore_face_loop: do k = k_a, k_b
 
        s%rho_face(k) = rho_face_save(k)
-       call do1_mlt_2(s, k, make_gradr_sticky_in_solver_iters, op_err)
+       call do1_mlt_2(s, k, make_gradr_sticky_in_solver_iters, op_err, &
+            mixing_length_alpha_in = s% alpha_mlt(k))
        if (op_err /= 0) call mesa_error(__FILE__,__LINE__,'non-zero op_err')
 
     end do restore_face_loop
