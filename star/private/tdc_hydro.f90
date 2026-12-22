@@ -200,12 +200,12 @@ contains
 
       ! check where we are getting alfam from.
       if (s%MLT_option == 'TDC' .and. .not. s%RSP2_flag) then
-         ALFAM_ALFA = s%TDC_alpha_M*s%mixing_length_alpha
+         ALFAM_ALFA = s%TDC_alpha_M*s%alpha_mlt(k)
       else ! this is for safety, but probably is never called.
          ALFAM_ALFA = 0d0
       end if
 
-      if (ALFAM_ALFA == 0d0 .or. &
+      if (ALFAM_ALFA <= 0d0 .or. &
           k <= s% TDC_num_outermost_cells_forced_nonturbulent .or. &
           k > s% nz - s% TDC_num_innermost_cells_forced_nonturbulent) then
          Chi_cell = 0d0
@@ -278,12 +278,12 @@ contains
 
    ! check where we are getting alfam from.
    if (s%MLT_option == 'TDC' .and. .not. s%RSP2_flag) then
-      ALFAM_ALFA = s%TDC_alpha_M*s%mixing_length_alpha
+      ALFAM_ALFA = s%TDC_alpha_M*s%alpha_mlt(k)
    else ! this is for safety, but probably is never called.
       ALFAM_ALFA = 0d0
    end if
 
-   if (ALFAM_ALFA == 0d0 .or. &
+   if (ALFAM_ALFA <= 0d0 .or. &
       k > s%nz - s% TDC_num_innermost_cells_forced_nonturbulent) then
       Chi_face = 0d0
    else
@@ -343,8 +343,7 @@ contains
    real(dp) :: dmbar
    include 'formats'
    ierr = 0
-   if (s%mixing_length_alpha == 0d0 .or. &
-   k > s%nz - s% TDC_num_innermost_cells_forced_nonturbulent) then
+   if (s%alpha_mlt(k) <= 0d0 .or. k > s%nz - s% TDC_num_innermost_cells_forced_nonturbulent) then
       Eq_face = 0d0
       if (k >= 1 .and. k <= s%nz) s%Eq_ad(k) = 0d0
    else
@@ -384,8 +383,7 @@ contains
       type(auto_diff_real_star_order1) :: Chi_00, Chi_m1, r_00
       include 'formats'
       ierr = 0
-      if (s%mixing_length_alpha == 0d0 .or. &
-          k <= s% TDC_num_outermost_cells_forced_nonturbulent .or. &
+      if (k <= s% TDC_num_outermost_cells_forced_nonturbulent .or. &
           k > s%nz - s% TDC_num_innermost_cells_forced_nonturbulent) then
          Uq_face = 0d0
       else
@@ -420,8 +418,7 @@ contains
       type(auto_diff_real_star_order1) :: Chi_00, Chi_p1, r_00, r_p1, w_00, w_p1, r_cell, Uq_cell
       include 'formats'
       ierr = 0
-      if (s%mixing_length_alpha == 0d0 .or. &
-          k <= s% TDC_num_outermost_cells_forced_nonturbulent .or. &
+      if (k <= s% TDC_num_outermost_cells_forced_nonturbulent .or. &
           k > s%nz - s% TDC_num_innermost_cells_forced_nonturbulent) then
          Uq_cell = 0d0
       else

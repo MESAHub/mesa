@@ -64,6 +64,7 @@
          do k = nzlo, nzhi
             op_err = 0
             call do1_mlt_2(s, k, make_gradr_sticky_in_solver_iters, op_err, &
+               mixing_length_alpha_in = s% alpha_mlt(k), &
                set_tau_conv_in = set_tau)
             if (make_gradr_sticky_in_solver_iters .and. s% solver_iter > 3) then
                if (.not. s% fixed_gradr_for_rest_of_solver_iters(k)) then
