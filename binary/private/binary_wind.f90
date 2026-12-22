@@ -132,7 +132,8 @@
       type (binary_info), pointer :: b
       type (star_info), pointer :: s
 
-      ! Tidally enhanced wind mass loss from Tout & Eggleton (1988, MNRAS, 231, 823, eq. 2).
+      ! Tidaly enhance wind mass loss as described by
+      ! Tout & Eggleton 1988,MNRAS,231,823 (eq. 2)
       real(dp) :: B_wind  ! enhancement parameter, B in eq. 2
       integer :: i, s_i
       real(dp) :: dm

@@ -350,6 +350,7 @@ contains
       if (ierr /= 0) return
 
       if (doing_restart) then
+         ! setup things for common envelope in case of a restart
          if (b% CE_flag .and. b% CE_init) then
             call ce_init(b, doing_restart, ierr)
             if (ierr /= 0) return
@@ -483,8 +484,10 @@ contains
 
             if (result == keep_going) then
                do l = 1, num_stars
+                  ! if there's any point mass, evolve the non-point mass, num_stars should be 1 here
+                  ! so no risk of evolving things twice
                   if (b% point_mass_i /= 0) then
-                     j = 3 - b% point_mass_i  ! evolve the star opposite the point mass
+                     j = 3 - b% point_mass_i
                   else  ! two stars present
                      if (l == 1) then  ! evolve donor in first loop pass
                         j = k
@@ -497,8 +500,8 @@ contains
                   if (j == b% a_i .and. b% num_tries >0 .and. s% was_in_implicit_wind_limit) &
                      cycle
 
-                  ! Setting the composition of accreted material requires both stellar models.
-                  if (.not. b% CE_flag .and. b% point_mass_i == 0) then
+                  ! set accretion composition
+                  if (.not. b% CE_flag .and. b% point_mass_i == 0) then  ! requires both stellar models
                      call set_accretion_composition(b, j)
                   end if
 

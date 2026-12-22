@@ -160,6 +160,9 @@ Fixed an issue where the `find0_quadratic` subroutine provided by the `num` modu
 Incomplete split burns now trigger a stellar retry when they reach
 ``burn_steps_hard_limit``.
 
+Fixed several long-standing issues with binary photo restarts.
+See `gh-1168 <https://github.com/MESAHub/mesa/pull/1168>`_.
+
 Fixed ``switch_to_radiative`` zeroing saved ``mlt_vc`` during TDC photo
 restarts and preparation for a new step. Mixing cleanup now preserves
 the velocity until it has been copied to ``mlt_vc_old``.

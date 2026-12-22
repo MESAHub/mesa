@@ -522,10 +522,12 @@
 
       end function binary_finish_step
 
+      ! Save the binary state for a retry or redo without updating change_factor.
       subroutine binary_set_old_to_current(b)
          type (binary_info), pointer :: b
 
-         ! Save the binary state for a retry or redo without updating change_factor.
+         ! store all variables into "old"
+
          b% model_number_old = b% model_number
          b% binary_age_old = b% binary_age
          b% mtransfer_rate_old = b% mtransfer_rate
