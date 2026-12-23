@@ -31,6 +31,7 @@
 
       private
       public :: remesh_split_merge
+      public :: remap_tdc_merge
 
       real(dp), parameter :: numerical_dlnR_floor = 64d0*epsilon(1d0)
 
@@ -67,7 +68,8 @@
 
          if (s% rotation_flag) then
             new_J = total_angular_momentum(s)
-            if (abs((old_J-new_J)/old_J)>1d-14) then
+            ! Oppositely rotating shells can have zero net angular momentum.
+            if (abs(old_J-new_J) > 1d-14*dot_product(s% dm_bar(1:s% nz), abs(s% j_rot(1:s% nz)))) then
                write(*,*) "Error in angular momentum conservation from amr split merge"
                s% result_reason = adjust_mesh_failed
                s% termination_code = t_adjust_mesh_failed
@@ -186,7 +188,7 @@
             include 'formats'
             do while (s% nz > 1 .and. &
                   s% dq(1) < s% split_merge_amr_min_surface_cell_dq)
-               if (.not. merge_respects_surface_dq_max(s, 1)) exit
+               if (.not. allow_floor_merge(s, 1)) exit
                if (s% trace_split_merge_amr) &
                   write(*,2) 'surface dq merge', 1, s% dq(1)
                call do_merge(s, 1, species, new_xa, .true., ierr)
@@ -209,7 +211,7 @@
                do j = 1, s% nz
                   dlnR = cell_dlnR(s, j)
                   if (dlnR > numerical_dlnR_floor .or. dlnR >= min_dlnR) cycle
-                  if (.not. merge_respects_surface_dq_max(s, j)) cycle
+                  if (.not. allow_floor_merge(s, j)) cycle
                   j_merge = j
                   min_dlnR = dlnR
                end do
@@ -328,22 +330,21 @@
       end function cell_dq_limit
 
 
-      logical function merge_respects_surface_dq_max(s, i_merge)
+      logical function allow_floor_merge(s, i_merge)
          type (star_info), pointer :: s
          integer, intent(in) :: i_merge
          integer :: i, ip
+         logical :: remap_tdc
 
-         merge_respects_surface_dq_max = .true.
-         if (s% split_merge_amr_max_surface_cell_dq <= 0d0) return
-         if (s% nz <= 1) then
-            merge_respects_surface_dq_max = .false.
-            return
-         end if
+         allow_floor_merge = s% nz > 1
+         if (.not. allow_floor_merge) return
+         call get_reconstruction_flags(s, remap_tdc)
+         if (.not. remap_tdc .and. s% split_merge_amr_max_surface_cell_dq <= 0d0) return
          call select_merge_pair(s, i_merge, i, ip)
-         if (i /= 1) return
-         merge_respects_surface_dq_max = &
-            s% dq(i) + s% dq(ip) <= cell_dq_limit(s, i, s% nz-1)
-      end function merge_respects_surface_dq_max
+         if (i == 1 .and. s% split_merge_amr_max_surface_cell_dq > 0d0) &
+            allow_floor_merge = s% dq(i) + s% dq(ip) <= cell_dq_limit(s, i, s% nz-1)
+         if (allow_floor_merge .and. remap_tdc) allow_floor_merge = merge_preserves_tdc(s, i, ip)
+      end function allow_floor_merge
 
 
       subroutine emergency_merge(s, iTooSmall)
@@ -357,7 +358,7 @@
          do k = 1, s% nz
             if (s% dq(k) >= s% split_merge_amr_dq_min) cycle
             if (s% dq(k) >= min_dq) cycle
-            if (.not. merge_respects_surface_dq_max(s, k)) cycle
+            if (.not. allow_floor_merge(s, k)) cycle
             iTooSmall = k
             min_dq = s% dq(k)
          end do
@@ -401,7 +402,7 @@
             guarded_undersize_ratio
          real(dp) :: cell_metric(3), pair_metric(3), guarded_pair_metric(3)
          integer :: metric_nz(3)
-         logical :: independent_zoning
+         logical :: independent_zoning, remap_tdc
          logical :: hydrid_zoning, flipped_hydrid_zoning, log_zoning, logtau_zoning, &
             du_div_cs_limit_flag, metric_zoning, metric_merge_guard, dq_merge_guard
          integer :: nz, nz_baseline, k, nz_r_core, i_merge, ip_merge, &
@@ -411,6 +412,7 @@
          include 'formats'
 
          nz = s% nz
+         call get_reconstruction_flags(s, remap_tdc)
          hydrid_zoning = s% split_merge_amr_hybrid_zoning
          flipped_hydrid_zoning = s% split_merge_amr_flipped_hybrid_zoning
          log_zoning = s% split_merge_amr_log_zoning
@@ -701,6 +703,9 @@
             end if
 
             if (.not. metric_merge_guard .and. .not. dq_merge_guard) then
+               if (remap_tdc .and. undersize_ratio > TooSmall) then
+                  if (.not. merge_preserves_tdc(s, i_merge, ip_merge)) cycle
+               end if
                if (s% merge_amr_max_abs_du_div_cs >= 0d0) then
                   call check_merge_limits
                else if (TooSmall < undersize_ratio .and. s% dq(k) < dq_max/5d0) then
@@ -927,6 +932,8 @@
          logical, intent(in) :: bypass_repeated_remesh
          integer, intent(out) :: ierr
          integer :: i, ip, i0, im, q, nz, nh
+         logical :: remap_tdc, use_volume, local_merge
+         real(dp) :: volume, delta_E, new_vc(2)
          real(dp) :: &
             v, momentum, delta_KE, &
             dm, dm_i, dm_ip, star_PE0, star_PE1, &
@@ -961,29 +968,29 @@
          call get_cell_energies(s, i, Esum_i, KE_i, PE_i, IE_i, Etrb_i)
          call get_cell_energies(s, ip, Esum_ip, KE_ip, PE_ip, IE_ip, Etrb_ip)
 
+         j_rot_new = 0d0
+         j_rot_p1_new = 0d0
          if (s% rotation_flag) then
-            ! WARNING! this is designed to conserve angular momentum, but not to explicitly conserve energy
-            j_rot_new = 0d0
-            j_rot_p1_new = 0d0
+            ! Conserve angular momentum here. The local energy correction includes
+            ! the change in rotational energy when include_rotation_in_total_energy is true.
             if (i==1) then
                dmbar_old = 0.5d0*s% dm(i)
             else
                dmbar_old = 0.5d0*(s% dm(i)+s% dm(i-1))
             end if
+            dmbar_p1_old = 0.5d0*(s% dm(ip)+s% dm(ip-1))
             if (ip /= nz) then
-               dmbar_p1_old = 0.5d0*(s% dm(ip)+s% dm(ip-1))
-               if (ip+1 /= nz) then
+               if (ip+1 /= nz .or. s% RSP2_flag .or. s% RSP_flag) then
                   dmbar_p2_old = 0.5d0*(s% dm(ip+1)+s% dm(ip))
                else
                   dmbar_p2_old = s% dm(nz) + 0.5d0*s% dm(nz-1)
                end if
-               ! before merge we have (for i/=nz)
+               ! before merge we have (for 1 < i and ip /= nz)
                ! dmbar_old + dmbar_p1_old = 0.5*(m(i-1)+m(i))-0.5*(m(i+1)+m(i+2))
                ! after merge we have the merged dm_bar_new
                ! dmbar_new = 0.5*(m(i-1)+m(i)) - 0.5*(m(i)+m(i+2)) = 0.5*(m(i-1)-m(i+2))
-               ! where m is the old mass coordinate. From this we have dmbar_new < dmbar_old,
+               ! where m is the old mass coordinate. From this we have dmbar_new > dmbar_old,
                ! dmbar_old + dmbar_p1_old = dmbar_new + 0.5*(m(i) - m(i+1)) = dmbar_new + 0.5*dm(i)
-               ! this last expression also holds if i=nz
                dmbar_new = dmbar_old + dmbar_p1_old - 0.5d0*s% dm(i)
                ! this difference in mass goes to the dm_bar below
                dmbar_p1_new = dmbar_p2_old + 0.5d0*s% dm(i)
@@ -996,10 +1003,15 @@
                ! which satisfies:
                ! J_old = j_rot_p1_new*dmbar_p1_new + j_rot_new*dmbar_new
             else
-               dmbar_p1_old = s% dm(nz) + 0.5d0*s% dm(nz-1)
-               ! simple case, dmbar_new is equal to dmbar_old plus dmbar_p1_old
-               ! no need to adjust j_rot of another cell downwards
-               dmbar_new = dmbar_old + dmbar_p1_old
+               if (s% RSP2_flag .or. s% RSP_flag) then
+                  ! set_dm_bar assigns half the innermost cell mass to this face.
+                  dmbar_new = dmbar_old + 0.5d0*s% dm(ip)
+               else
+                  dmbar_p1_old = s% dm(nz) + 0.5d0*s% dm(nz-1)
+                  ! simple case, dmbar_new is equal to dmbar_old plus dmbar_p1_old
+                  ! no need to adjust j_rot of another cell downwards
+                  dmbar_new = dmbar_old + dmbar_p1_old
+               end if
                j_rot_new = (dmbar_old*s% j_rot(i) + dmbar_p1_old*s% j_rot(ip))/dmbar_new
                j_rot_p1_new = 0d0
                !write(*,*) "check center", i, ip, j_rot_new, j_rot_p1_new
@@ -1009,6 +1021,16 @@
          dm_i = s% dm(i)
          dm_ip = s% dm(ip)
          dm = dm_i + dm_ip
+         call get_reconstruction_flags(s, remap_tdc, use_volume)
+         if (remap_tdc) then
+            if (.not. merge_preserves_tdc(s, i, ip, new_vc)) return
+            s% mlt_vc(i) = new_vc(1)
+            if (ip < nz) s% mlt_vc(ip+1) = new_vc(2)
+         end if
+         if (use_volume) then
+            volume = shell_volume(s, i) + shell_volume(s, ip)
+            delta_E = split_delta_energy(s, i, dm_i/dm, s% r(ip), [j_rot_new, j_rot_p1_new])
+         end if
          s% dm(i) = dm
          s% dq(i) = dm/s% xmstar
 
@@ -1036,7 +1058,12 @@
             end if
          end if
 
+         ! In RSP2 with v_flag the change in kinetic energy can reduce cell_ie.
+         local_merge = .false.
+         if (use_volume) local_merge = volume > 0d0 .and. &
+            min(s% energy(i), s% energy(ip), cell_ie/dm) + delta_E > 0d0
          s% energy(i) = cell_ie/dm
+         if (local_merge) s% energy(i) = s% energy(i) + delta_E
 
          if (s% RSP2_flag) then
             cell_etrb = Etrb_i + Etrb_ip
@@ -1111,12 +1138,17 @@
          end if
 
          ! do this after move cells since need new r(ip) to calc new rho(i).
-         call update_xh_eos_and_kap(s,i,species,new_xa,ierr)
+         if (.not. local_merge) volume = get_dV(s,i)
+         call update_xh_eos_and_kap(s,i,species,new_xa,ierr,dm/volume)
          if (ierr /= 0) return  ! call mesa_error(__FILE__,__LINE__,'update_xh_eos_and_kap failed in do_merge')
 
          s% rmid_start(i) = -1
          call set_rmid(s, i, i, ierr)
          if (ierr /= 0) return  ! call mesa_error(__FILE__,__LINE__,'update_xh_eos_and_kap failed in do_merge')
+         if (local_merge) then
+            if (s% trace_split_merge_amr) write(*,'(a,i8,es16.7)') 'merge volume and energy reconstruction', i, delta_E
+            return
+         end if
 
          star_PE1 = get_star_PE(s)
          call revise_star_radius(s, star_PE0, star_PE1, ierr)
@@ -1172,7 +1204,7 @@
          ierr = 0
          frac = 1d0
          frac_lo = 0d0
-         PE_lo = get_star_PE_at_fixed_R_center_scale(s, frac_lo)
+         PE_lo = get_star_PE(s, frac_lo)
          if (target_PE >= 0d0 .or. PE_lo >= target_PE) then
             if (s% report_ierr) write(*,*) &
                'failed to bracket fixed R_center split/merge AMR PE correction'
@@ -1185,7 +1217,7 @@
          do iter = 1, 100
             if (PE_hi >= target_PE) exit
             frac_hi = 2d0*frac_hi
-            PE_hi = get_star_PE_at_fixed_R_center_scale(s, frac_hi)
+            PE_hi = get_star_PE(s, frac_hi)
          end do
          if (PE_hi < target_PE) then
             if (s% report_ierr) write(*,*) &
@@ -1196,7 +1228,7 @@
 
          do iter = 1, 100
             frac = 0.5d0*(frac_lo + frac_hi)
-            PE_mid = get_star_PE_at_fixed_R_center_scale(s, frac)
+            PE_mid = get_star_PE(s, frac)
             if (abs(PE_mid - target_PE) <= 1d-14*abs(target_PE)) return
             if (PE_mid < target_PE) then
                frac_lo = frac
@@ -1208,45 +1240,25 @@
       end subroutine get_fixed_R_center_radius_scale
 
 
-      real(dp) function get_star_PE_at_fixed_R_center_scale(s, frac) result(totPE)
+      real(dp) function get_star_PE(s, frac) result(totPE)
          type (star_info), pointer :: s
-         real(dp), intent(in) :: frac
+         real(dp), optional, intent(in) :: frac
          integer :: k
-         real(dp) :: PE, rL, rC, dm, mC
+         real(dp) :: r, scale, phi_inner, phi_outer
 
+         scale = 1d0
+         if (present(frac)) scale = frac
+
+         ! Use the same face potentials as the energy equation.
          totPE = 0d0
-         do k=1,s% nz
-            if (k == s% nz) then
-               rL = s% R_center
-            else
-               rL = s% r(k+1)
-            end if
-            rC = 0.5d0*(rL + s% r(k))
-            rC = s% R_center + frac*(rC - s% R_center)
-            dm = s% dm(k)
-            mC = s% m(k) - 0.5d0*dm
-            PE = -s% cgrav(k)*mC*dm/rC
-            totPE = totPE + PE
-         end do
-      end function get_star_PE_at_fixed_R_center_scale
-
-
-      real(dp) function get_star_PE(s) result(totPE)
-         type (star_info), pointer :: s
-         integer :: k
-         real(dp) :: PE, rL, rC, dm, mC
-         totPE = 0d0
-         do k=1,s% nz
-            if (k == s% nz) then
-               rL = s% R_center
-            else
-               rL = s% r(k+1)
-            end if
-            rC = 0.5d0*(rL + s% r(k))
-            dm = s% dm(k)
-            mC = s% m(k) - 0.5d0*dm
-            PE = -s% cgrav(k)*mC*dm/rC
-            totPE = totPE + PE
+         phi_inner = 0d0
+         if (s% R_center > 0d0) phi_inner = -s% cgrav(s% nz)*s% M_center/s% R_center
+         do k=s% nz, 1, -1
+            r = s% r(k)
+            if (scale /= 1d0) r = s% R_center + scale*(r - s% R_center)
+            phi_outer = -s% cgrav(k)*s% m(k)/r
+            totPE = totPE + 0.5d0*s% dm(k)*(phi_inner + phi_outer)
+            phi_inner = phi_outer
          end do
       end function get_star_PE
 
@@ -1368,7 +1380,6 @@
             sumx, sumxp, new_xaL, new_xaR, star_PE0, star_PE1, &
             grad_alpha, min_alpha, max_alpha, f, new_alphaL, new_alphaR, v_R, v_C, v_L, min_dm, &
             mlt_vcL, mlt_vcR, tauL, tauR, etrb, etrb_L, etrb_C, etrb_R, grad_etrb, &
-            j_rot_new, dmbar_old, dmbar_p1_old, dmbar_new, dmbar_p1_new, dmbar_p2_new, J_old, &
             u_R, u_L, delta_u, delta_KE, delta_KE_div_dm, &
             min_stencil_energy, max_stencil_energy, max_delta_KE_div_dm, &
             pressure_R, pressure_C, pressure_L, grad_pressure, pressure_difference_target, &
@@ -1376,11 +1387,12 @@
             min_stencil_pressure, max_stencil_pressure, min_stencil_lnT, max_stencil_lnT, &
             superad_reduction_factorL, superad_reduction_factorR, Y_faceL, Y_faceR
          logical :: done, use_new_grad_rho, use_pressure_reconstruction, pressure_reconstructed
+         logical :: remap_tdc, use_volume, fit_volume, volume_reconstructed, local_energy
+         real(dp) :: volume, delta_E, delta_P, delta_lnT, dP1, dP2, dlnT1, dlnT2
          include 'formats'
 
          ierr = 0
-         use_pressure_reconstruction = &
-            s% u_flag .and. s% split_merge_amr_reconstruct_pressure_for_u_flag
+         call get_reconstruction_flags(s, remap_tdc, use_volume, use_pressure_reconstruction)
          star_PE0 = get_star_PE(s)
          s% need_to_setvars = .true.
          nz = s% nz
@@ -1394,23 +1406,6 @@
 
          call get_cell_energies( &
             s, i, cell_Esum_old, cell_KE_old, cell_PE_old, cell_IE_old, cell_Etrb_old)
-
-         if (s% rotation_flag .and. i<nz) then
-            ! WARNING! this is designed to conserve angular momentum, but not to explicitly conserve energy
-            if (i==1) then
-               dmbar_old = 0.5d0*s% dm(i)
-            else
-               dmbar_old = 0.5d0*(s% dm(i)+s% dm(i-1))
-            end if
-            if (ip /= nz) then
-               dmbar_p1_old = 0.5d0*(s% dm(ip)+s% dm(ip-1))
-            else
-               dmbar_p1_old = s% dm(ip)+0.5d0*s% dm(ip-1)
-            end if
-
-            ! We need to conserve the angular momentum in these two cells
-            J_old = dmbar_old*s% j_rot(i) + dmbar_p1_old*s% j_rot(ip)
-         end if
 
          rR = s% r(i)
          mlt_vcR = s% mlt_vc(i)
@@ -1487,13 +1482,19 @@
          end if
 
          energy_R = s% energy(iR)
-         rho_R = s% dm(iR)/get_dV(s,iR)
-
          energy_C = s% energy(iC)
-         rho_C = s% dm(iC)/get_dV(s,iC)
-
          energy_L = s% energy(iL)
-         rho_L = s% dm(iL)/get_dV(s,iL)
+         fit_volume = use_volume .and. i > 1 .and. i < nz_old
+         if (fit_volume) then
+            volume = shell_volume(s, i)
+            rho_R = s% dm(iR)/shell_volume(s, iR)
+            rho_C = s% dm(iC)/volume
+            rho_L = s% dm(iL)/shell_volume(s, iL)
+         else
+            rho_R = s% dm(iR)/get_dV(s,iR)
+            rho_C = s% dm(iC)/get_dV(s,iC)
+            rho_L = s% dm(iL)/get_dV(s,iL)
+         end if
          min_stencil_energy = min(energy_R, energy_C, energy_L)
          max_stencil_energy = max(energy_R, energy_C, energy_L)
 
@@ -1518,6 +1519,15 @@
             max_stencil_pressure = max(pressure_R, pressure_C, pressure_L)
             min_stencil_lnT = min(lnT_R, lnT_C, lnT_L)
             max_stencil_lnT = max(lnT_R, lnT_C, lnT_L)
+            if (fit_volume) then
+               ! The two new cell centers are separated by half the original mass.
+               dP1 = (pressure_C - pressure_R)*dm/(dm + s% dm(iR))
+               dP2 = (pressure_L - pressure_C)*dm/(dm + s% dm(iL))
+               dlnT1 = (lnT_C - lnT_R)*dm/(dm + s% dm(iR))
+               dlnT2 = (lnT_L - lnT_C)*dm/(dm + s% dm(iL))
+               delta_P = minmod(0.5d0*(dP1 + dP2), 2d0*dP1, 2d0*dP2)
+               delta_lnT = minmod(0.5d0*(dlnT1 + dlnT2), 2d0*dlnT1, 2d0*dlnT2)
+            end if
          end if
 
          ! get gradients before move cell contents
@@ -1799,7 +1809,13 @@
 
          ! These are face-based, so a split creates new interior face values here.
          ! Interpolate using the same left/right orientation as tau(ip).
-         s% mlt_vc(ip) = mlt_vcR + (mlt_vcL - mlt_vcR)*dMR/dM
+         if (remap_tdc) then
+            ! The mass integral of turbulent energy uses the squared face velocities.
+            f = dMR/dM
+            s% mlt_vc(ip) = sqrt((1d0-f)*pow2(mlt_vcR) + f*pow2(mlt_vcL))
+         else
+            s% mlt_vc(ip) = mlt_vcR + (mlt_vcL - mlt_vcR)*dMR/dM
+         end if
          ! Derive the applied factor from the interpolated history.
          if (nh > 0) then
             f = dMR/dM
@@ -1843,7 +1859,7 @@
             end if
             grad_xa(j) = 0
             grad_xa(j) = -sum(grad_xa)
-            if (s% RSP2_flag) then
+            if (s% u_flag .or. s% RSP2_flag) then
                ! A common slope limiter preserves sum(xa) and each species mass.
                f = 1d0
                do q = 1, species
@@ -1906,40 +1922,30 @@
          if (s% RTI_flag) s% alpha_RTI(ip) = s% alpha_RTI(i)
 
          if (s% rotation_flag) then
-            ! WARNING! this is designed to conserve angular momentum, but not to explicitly conserve energy
-            j_rot_new = 0d0  ! specific angular momentum for the newly created cell
+            ! We need to conserve the angular momentum in these two cells
             if (i==nz_old) then
-               ! simple case, dm_bar contained in cells i and i+1 after merge is conserved,
-               ! so use same j_rot
-               j_rot_new = s% j_rot(i)
+               ! RSP and RSP2 assign only half the innermost cell mass to its outer face.
+               s% j_rot(ip) = s% j_rot(i)
+               if (s% RSP2_flag .or. s% RSP_flag) s% j_rot(ip) = s% j_rot(i)*dmL/dm
             else
-               if (i==1) then
-                  dmbar_new = 0.5d0*s% dm(i)
-               else
-                  dmbar_new = 0.5d0*(s% dm(i)+s% dm(i-1))
-               end if
-               if (ip /= nz) then
-                  dmbar_p1_new = 0.5d0*(s% dm(ip)+s% dm(ip-1))
-               else
-                  dmbar_p1_new = s% dm(ip)+0.5d0*s% dm(ip-1)
-               end if
-               if (ip+1 /= nz) then
-                  dmbar_p2_new = 0.5d0*(s% dm(ip+1)+s% dm(ip))
-               else
-                  dmbar_p2_new = s% dm(ip+1)+0.5d0*s% dm(ip)
-               end if
-
-               ! we keep the same j_rot for cells i and ip (cells i and ip+1 after merge),
-               ! we compute the j_rot needed for the new cell to preserve angular momentum.
-               j_rot_new = (J_old - dmbar_new*s% j_rot(i) - dmbar_p2_new*s% j_rot(ip+1))/(dmbar_p1_new)
-               ! this satisfies:
-               ! dmbar_old*s% j_rot(i) + dmbar_p1_old*s% j_rot(ip) = dmbar_new*s% j_rot(i) + dmbar_p2_new*s% j_rot(ip) + dmbar_p1_new*j_rot_new
+               ! Keep j_rot on the original faces. The new face gains dmL/2 from i and dmR/2 from ip+1.
+               s% j_rot(ip) = (dmL*s% j_rot(i) + dmR*s% j_rot(ip+1))/dm
             end if
-            s% j_rot(ip) = j_rot_new
+         end if
+
+         volume_reconstructed = .false.
+         if (fit_volume) then
+            f = dmR/(dmR + dmL)
+            call reconstruct_split_volume_and_energy( &
+               s, i, f, volume, pressure_C, delta_P, delta_lnT, min_stencil_pressure, max_stencil_pressure, &
+               min_stencil_lnT, max_stencil_lnT, min_stencil_energy, max_stencil_energy, volume_reconstructed)
          end if
 
          if (s% i_lum /= 0) then
-            if (ip < nz_old) then
+            if (volume_reconstructed) then
+               ! The new face can move away from the radial midpoint. Interpolate L in mass.
+               s% xh(s% i_lum,ip) = (1d0-f)*s% xh(s% i_lum,i) + f*s% xh(s% i_lum,ip+1)
+            else if (ip < nz_old) then
                s% xh(s% i_lum,ip) = &
                   0.5d0*(s% xh(s% i_lum,i) + s% xh(s% i_lum,ip+1))
             else
@@ -1961,20 +1967,30 @@
             s% xh(s% i_alpha_RTI,ip) = s% alpha_RTI(ip)
          end if
 
+         s% rmid_start(i) = -1
+         s% rmid_start(ip) = -1
+         call set_rmid(s, i, ip, ierr)
+         if (ierr /= 0 .or. volume_reconstructed) return
+
+         ! At fixed split volumes, balance the energy locally before matching pressure.
+         local_energy = .false.
+         if (use_volume) then
+            delta_E = split_delta_energy(s, i, dmR/dm, s% r(ip))
+            local_energy = minval(s% energy(i:ip)) > delta_E
+            if (local_energy) s% energy(i:ip) = s% energy(i:ip) - delta_E
+         end if
+
          call update_xh_eos_and_kap(s,i,species,new_xa,ierr)
          if (ierr /= 0) return  ! call mesa_error(__FILE__,__LINE__,'update_xh_eos_and_kap failed in do_split')
 
          call update_xh_eos_and_kap(s,ip,species,new_xa,ierr)
          if (ierr /= 0) return  ! call mesa_error(__FILE__,__LINE__,'update_xh_eos_and_kap failed in do_split')
 
-         s% rmid_start(i) = -1
-         s% rmid_start(ip) = -1
-         call set_rmid(s, i, ip, ierr)
-         if (ierr /= 0) return  ! call mesa_error(__FILE__,__LINE__,'update_xh_eos_and_kap failed in do_split')
-
-         star_PE1 = get_star_PE(s)
-         call revise_star_radius(s, star_PE0, star_PE1, ierr)
-         if (ierr /= 0) return
+         if (.not. local_energy) then
+            star_PE1 = get_star_PE(s)
+            call revise_star_radius(s, star_PE0, star_PE1, ierr)
+            if (ierr /= 0) return
+         end if
 
          pressure_reconstructed = .false.
          if (use_pressure_reconstruction) then
@@ -1992,6 +2008,264 @@
          end if
 
       end subroutine do_split
+
+
+      subroutine get_reconstruction_flags(s, remap_tdc, use_volume, use_pressure)
+         type (star_info), pointer :: s
+         logical, intent(out) :: remap_tdc
+         logical, optional, intent(out) :: use_volume, use_pressure
+         logical :: pressure, volume
+
+         pressure = s% split_merge_amr_reconstruct_volume_and_energy .and. &
+            (s% u_flag .or. (s% RSP2_flag .and. s% v_flag))
+         volume = pressure .and. (s% RSP2_flag .or. s% mlt_Pturb_factor == 0d0) .and. &
+            .not. (s% RTI_flag .or. s% use_mass_corrections .or. s% equal_split_density_amr)
+         ! A custom or tidal moment of inertia need not be a function of local radius and j.
+         if (s% rotation_flag .and. s% include_rotation_in_total_energy) &
+            volume = volume .and. .not. (s% use_other_eval_i_rot .or. associated(s% binary_other_irot))
+
+         ! RSP2 evolves w and Y even when MLT_option is TDC.
+         remap_tdc = volume .and. .not. s% RSP2_flag .and. s% MLT_option == 'TDC'
+         if (present(use_volume)) use_volume = volume
+         if (present(use_pressure)) use_pressure = pressure
+      end subroutine get_reconstruction_flags
+
+
+      logical function merge_preserves_tdc(s, i, ip, new_vc)
+         type (star_info), pointer :: s
+         integer, intent(in) :: i, ip
+         real(dp), optional, intent(out) :: new_vc(2)
+         real(dp) :: dm(4), vc(3), after(2)
+
+         ! Missing neighbors contribute no mass. The inner boundary has zero speed.
+         dm = [0d0, s% dm(i:ip), 0d0]
+         vc = [s% mlt_vc(i:ip), 0d0]
+         if (i > 1) dm(1) = s% dm(i-1)
+         if (ip < s% nz) then
+            dm(4) = s% dm(ip+1)
+            vc(3) = s% mlt_vc(ip+1)
+         end if
+         ! A merge can always redistribute the energy if both faces are free.
+         merge_preserves_tdc = .true.
+         if (.not. present(new_vc) .and. i > 1 .and. vc(1) /= 0d0 .and. vc(3) /= 0d0) return
+         call remap_tdc_merge(dm, vc, after, merge_preserves_tdc)
+         if (present(new_vc)) new_vc = after
+      end function merge_preserves_tdc
+
+
+      subroutine remap_tdc_merge(dm, vc, new_vc, can_merge)
+         ! Include the mass of each neighbor that shares a surviving face.
+         real(dp), intent(in) :: dm(4), vc(3)
+         real(dp), intent(out) :: new_vc(2)
+         logical, intent(out) :: can_merge
+         real(dp) :: mass, v2(2), mid, weight(2), delta, goal(2), capacity, fraction
+
+         new_vc = [vc(1), vc(3)]
+         can_merge = .true.
+         mass = dm(2) + dm(3)
+         v2 = pow2(new_vc)
+         mid = pow2(vc(2))
+         ! The common factor 3/4 cancels in the turbulent energy balance.
+         delta = dm(3)*(mid - v2(1)) + dm(2)*(mid - v2(2))
+         if (delta == 0d0) return
+
+         weight = [dm(1) + mass, dm(4) + mass]
+         goal = max(mid, maxval(v2))
+         if (delta < 0d0) goal = min(mid, minval(v2))
+         ! Do not extend convection across a face where the velocity vanishes.
+         where (v2 == 0d0) goal = 0d0
+         if (dm(1) == 0d0) goal(1) = v2(1)  ! keep the surface speed fixed
+         capacity = dot_product(weight, goal - v2)
+         can_merge = abs(delta) <= abs(capacity)
+         if (.not. can_merge) return
+
+         fraction = delta/capacity
+         if (fraction <= 0.5d0) then
+            v2 = v2 + fraction*(goal - v2)
+         else
+            ! Evaluate from the other endpoint to avoid loss of precision near zero.
+            fraction = ((dm(1) + dm(2))*(goal(1) - v2(1)) + &
+               (dm(3) + dm(4))*(goal(2) - v2(2)) + &
+               dm(3)*(goal(1) - mid) + dm(2)*(goal(2) - mid))/capacity
+            v2 = goal + max(0d0, fraction)*(v2 - goal)
+         end if
+         new_vc = sqrt(v2)
+      end subroutine remap_tdc_merge
+
+
+      real(dp) function shell_volume(s, k) result(volume)
+         use star_utils, only: get_rho_and_lnd_from_xh
+         type (star_info), pointer :: s
+         integer, intent(in) :: k
+         real(dp) :: ro, ri, rho, lnd, mass_volume, err
+
+         ro = s% r(k)
+         ri = s% R_center
+         if (k < s% nz) ri = s% r(k+1)
+         volume = four_thirds_pi*(ro - ri)*(ro*ro + ri*(ro + ri))
+         if (ri <= 0d0) return
+         ! Prefer dm/rho when rounding lnR accounts for the difference in a thin shell.
+         call get_rho_and_lnd_from_xh(s, k, rho, lnd)
+         if (rho <= 0d0) return
+         mass_volume = s% dm(k)/rho
+         err = log(ro) - log(ri) - log1p(mass_volume/(four_thirds_pi*pow3(ri)))/3d0
+         if (abs(err) <= 0.5d0*(spacing(log(ro)) + spacing(log(ri)))) volume = mass_volume
+      end function shell_volume
+
+
+      real(dp) function split_delta_energy(s, i, f, r_mid, merged_j) result(delta)
+         ! Specific mechanical energy of the split pair minus that of the unsplit shell.
+         ! The velocity remap has already accounted for the radial kinetic energy.
+         use hydro_rotation, only: w_div_w_roche_jrot, eval_i_rot
+         type (star_info), pointer :: s
+         integer, intent(in) :: i
+         real(dp), intent(in) :: f, r_mid
+         real(dp), optional, intent(in) :: merged_j(2)
+         real(dp) :: ro, ri, mi, inner_term, outer, inner, dm, dm_above
+
+         ro = s% r(i)
+         ri = s% R_center
+         mi = s% M_center
+         if (i+1 < s% nz) then
+            ri = s% r(i+2)
+            mi = s% m(i+2)
+         end if
+         inner_term = -f*mi
+         if (ri > 0d0) inner_term = f*mi*(r_mid-ri)/ri
+         delta = 0.5d0*s% cgrav(i)/r_mid*((1d0-f)*s% m(i)*(r_mid-ro)/ro + inner_term)
+         if (.not. (s% rotation_flag .and. s% include_rotation_in_total_energy)) return
+
+         outer = face_energy(i, ro, s% j_rot(i))
+         inner = 0d0
+         if (i+1 < s% nz) inner = face_energy(i+2, ri, s% j_rot(i+2))
+         delta = delta + face_energy(i+1, r_mid, s% j_rot(i+1)) - ((1d0-f)*outer + f*inner)
+         if (present(merged_j)) then
+            ! A merge changes j on the faces shared with the neighboring cells.
+            dm = s% dm(i) + s% dm(i+1)
+            dm_above = 0d0
+            if (i > 1) dm_above = s% dm(i-1)
+            delta = delta + (1d0 + dm_above/dm)*(outer - face_energy(i, ro, merged_j(1)))
+            if (i+1 < s% nz) &
+               delta = delta + (1d0 + s% dm(i+2)/dm)*(inner - face_energy(i+2, ri, merged_j(2)))
+         end if
+
+         contains
+
+         real(dp) function face_energy(k, r, j)
+            integer, intent(in) :: k
+            real(dp), intent(in) :: r, j
+            real(dp) :: w
+            type(auto_diff_real_star_order1) :: inertia
+
+            ! Use the same face contribution as cell_specific_rotational_energy.
+            w = w_div_w_roche_jrot(r, s% m(k), j, s% cgrav(k), &
+               s% w_div_wcrit_max, s% w_div_wcrit_max2, s% w_div_wc_flag)
+            call eval_i_rot(s% id, r, w, inertia)
+            face_energy = 0.5d0*pow2(j)/inertia% val
+         end function face_energy
+      end function split_delta_energy
+
+
+      subroutine reconstruct_split_volume_and_energy( &
+            s, i, f, volume, p0, delta_P, delta_lnT, p_min, p_max, lnT_min, lnT_max, e_min, e_max, accepted)
+         use star_utils, only: store_rho_in_xh, store_lnT_in_xh
+         type (star_info), pointer :: s
+         integer, intent(in) :: i
+         real(dp), intent(in) :: f, volume, p0, delta_P, delta_lnT, p_min, p_max, lnT_min, lnT_max, e_min, e_max
+         logical, intent(out) :: accepted
+         integer :: ip, iter, j, ls
+         real(dp), parameter :: h = 1d-6
+         real(dp) :: x(2), dx(2), trial(2), residual(2), perturbed(2), jac(2,2), det, step
+         real(dp) :: e0, r_outer, r_inner, r_mid, rho(2), energy(2), pressure(2), lnT(2)
+         logical :: valid
+
+         accepted = .false.
+         ip = i + 1
+         r_outer = s% r(i)
+         r_inner = s% r(ip+1)
+         ! The split has already accounted for the change in radial kinetic energy.
+         e0 = f*s% energy(i) + (1d0-f)*s% energy(ip)
+         if (min(r_inner, volume, p0, e0, f, 1d0-f) <= 0d0) return
+
+         ! Solve for the outer volume fraction and the specific energy contrast.
+         x = [f, (s% energy(i) - e0)/e0]
+         call evaluate(x, residual, valid)
+         if (.not. valid) return
+         do iter = 1, 10
+            if (maxval(abs(residual)) < 2d-11) exit
+            do j = 1, 2
+               trial = x
+               trial(j) = x(j) + h
+               call evaluate(trial, perturbed, valid)
+               if (.not. valid) return
+               jac(:,j) = (perturbed - residual)/h
+            end do
+            det = jac(1,1)*jac(2,2) - jac(1,2)*jac(2,1)
+            if (abs(det) < 1d-13) return
+            dx = [jac(1,2)*residual(2) - jac(2,2)*residual(1), &
+               jac(2,1)*residual(1) - jac(1,1)*residual(2)]/det
+            step = 1d0
+            do ls = 1, 10
+               trial = x + step*dx
+               call evaluate(trial, perturbed, valid)
+               if (valid) then
+                  if (maxval(abs(perturbed)) < maxval(abs(residual))) exit
+               end if
+               step = 0.5d0*step
+            end do
+            if (ls > 10) return
+            x = trial
+            residual = perturbed  ! reuse both EOS states from the accepted trial
+         end do
+         if (iter > 10) return
+         if (any(pressure < p_min - 1d-10*p0 .or. pressure > p_max + 1d-10*p0)) return
+         if (any(lnT < lnT_min - 1d-10 .or. lnT > lnT_max + 1d-10)) return
+         if (any(energy < e_min - 1d-10*e0 .or. energy > e_max + 1d-10*e0)) return
+         if (min(dlnR_between(r_outer, r_mid), dlnR_between(r_mid, r_inner)) < s% mesh_min_dlnR) return
+
+         ! Leave the original split intact until both cells satisfy the bounds.
+         s% r(ip) = r_mid
+         s% lnR(ip) = log(r_mid)
+         s% energy(i:ip) = energy
+         s% rho(i:ip) = rho
+         s% lnd(i:ip) = log(rho)
+         s% lnT(i:ip) = lnT
+         s% T(i:ip) = exp(lnT)
+         do j = i, ip
+            call store_rho_in_xh(s, j, s% rho(j))
+            call store_lnT_in_xh(s, j, s% lnT(j))
+         end do
+         accepted = .true.
+         if (s% trace_split_merge_amr) write(*,'(a,i8,2es16.7)') &
+            'split volume and energy reconstruction', i, residual
+
+         contains
+
+         subroutine evaluate(z, y, ok)
+            real(dp), intent(in) :: z(2)
+            real(dp), intent(out) :: y(2)
+            logical, intent(out) :: ok
+            integer :: k, eos_ierr
+            real(dp) :: delta_E
+
+            ok = .false.
+            if (z(1) <= 0d0 .or. z(1) >= 1d0) return
+            r_mid = exp(log(r_inner) + log1p((1d0-z(1))*volume/(four_thirds_pi*pow3(r_inner)))/3d0)
+            if (r_mid <= r_inner .or. r_mid >= r_outer) return
+            rho = s% dm(i:ip)/(volume*[z(1), 1d0-z(1)])
+            delta_E = split_delta_energy(s, i, f, r_mid)
+            energy(1) = e0*(1d0+z(2)) - delta_E
+            energy(2) = e0*(1d0-f*z(2)/(1d0-f)) - delta_E
+            if (minval(energy) <= 0d0) return
+            do k = 1, 2
+               call eval_split_pressure(s, i+k-1, rho(k), energy(k), s% lnT(i+k-1), pressure(k), lnT(k), eos_ierr)
+               if (eos_ierr /= 0) return
+            end do
+            y = [(pressure(2) - pressure(1) - delta_P)/p0, lnT(2) - lnT(1) - delta_lnT]
+            ok = .not. any(is_bad(y))
+         end subroutine evaluate
+
+      end subroutine reconstruct_split_volume_and_energy
 
 
       subroutine reconstruct_split_pressure( &
@@ -2169,29 +2443,28 @@
             ierr = -1
             return
          end if
-         pressure = pressure + get_split_mlt_Pturb(s, k, lnT)
+         pressure = pressure + get_split_mlt_Pturb(s, k, rho, lnT)
          if (is_bad(pressure)) ierr = -1
       end subroutine eval_split_pressure
 
 
-      real(dp) function get_split_mlt_Pturb(s, k, lnT) result(Pturb)
+      real(dp) function get_split_mlt_Pturb(s, k, rho_00, lnT) result(Pturb)
          use star_utils, only: get_face_weights
          type (star_info), pointer :: s
          integer, intent(in) :: k
-         real(dp), intent(in) :: lnT
-         real(dp) :: alfa, beta, rho_00, rho_m1, rho_face, theta
+         real(dp), intent(in) :: rho_00, lnT
+         real(dp) :: alfa, beta, rho_m1, rho_face, theta
 
          Pturb = 0d0
          if (s% RSP2_flag) then
             if (s% mixing_length_alpha == 0d0 .or. &
                   k <= s% RSP2_num_outermost_cells_forced_nonturbulent .or. &
                   k > s% nz - int(s% nz/s% RSP2_nz_div_IBOTOM)) return
-            Pturb = (2d0/3d0)*s% RSP2_alfap*(s% dm(k)/get_dV(s,k))*pow2(s% w(k))
+            Pturb = (2d0/3d0)*s% RSP2_alfap*rho_00*pow2(s% w(k))
             return
          end if
          if (s% mlt_Pturb_factor <= 0d0 .or. k <= 1) return
 
-         rho_00 = s% dm(k)/get_dV(s,k)
          rho_m1 = s% dm(k-1)/get_dV(s,k-1)
          call get_face_weights(s, k, alfa, beta)
          rho_face = alfa*rho_00 + beta*rho_m1
@@ -2208,7 +2481,7 @@
       end function get_split_mlt_Pturb
 
 
-      subroutine update_xh_eos_and_kap(s,i,species,new_xa,ierr)
+      subroutine update_xh_eos_and_kap(s,i,species,new_xa,ierr,merged_rho)
          use mesh_adjust, only: set_lnT_for_energy
          use micro, only: do_kap_for_cell
          use eos_lib, only: eos_gamma_DE_get_PT
@@ -2220,10 +2493,15 @@
          real(dp) :: new_xa(species)
          integer, intent(out) :: ierr
          real(dp) :: rho, logRho, new_lnT, revised_energy
+         real(dp), optional, intent(in) :: merged_rho
          integer :: q
          include 'formats'
          ierr = 0
-         rho = s% dm(i)/get_dV(s,i)
+         if (present(merged_rho)) then
+            rho = merged_rho
+         else
+            rho = s% dm(i)/get_dV(s,i)
+         end if
          call store_rho_in_xh(s, i, rho)
          call get_rho_and_lnd_from_xh(s, i, s% rho(i), s% lnd(i))
          logRho = s% lnd(i)/ln10

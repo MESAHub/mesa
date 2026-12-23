@@ -19,7 +19,7 @@
          logical :: use_hydro_merge_limits_in_mesh_plan
          logical :: split_merge_amr_use_metric_zoning_for_u_flag
          integer :: split_merge_amr_nz_logR, split_merge_amr_nz_logtau, split_merge_amr_nz_logT
-         logical :: split_merge_amr_reconstruct_pressure_for_u_flag
+         logical :: split_merge_amr_reconstruct_volume_and_energy
          real(dp) :: split_merge_amr_metric_logR_weight, &
             split_merge_amr_metric_logtau_weight, &
             split_merge_amr_metric_logT_weight, &

@@ -2,6 +2,7 @@ program test_tdc_mass_remap
    use const_def, only: dp, qp
    use utils_lib, only: mesa_error
    use adjust_mass, only: remap_tdc_turbulent_energy
+   use adjust_mesh_split_merge, only: remap_tdc_merge
    use mass_utils, only: make_compressed_intersect
    implicit none
 
@@ -100,9 +101,64 @@ program test_tdc_mass_remap
    call check_intersections('fixed_total_mass', &
       [0.5_qp, 1.0_qp, 1.0_qp, 1.0_qp], [0.6_qp, 0.9_qp, 1.0_qp, 1.0_qp])
 
+   ! Speeds are on the outer, disappearing, and inner faces.
+   ! Check zero turbulence and merges with both surviving faces convective.
+   call check_merge([0d0, 0d0, 0d0], .true.)
+   call check_merge([1d0, 2d0, 3d0], .true.)
+   call check_merge([4d0, 0d0, 2d0], .true.)
+
+   ! Keep the nonconvective face at zero for both boundary orientations.
+   call check_merge([0d0, 1d0, 4d0], .true.)
+   call check_merge([4d0, 1d0, 0d0], .true.)
+
+   ! Reject merges that would extend convection or create a new maximum speed.
+   call check_merge([0d0, 2d0, 0d0], .false.)
+   call check_merge([0d0, 4d0, 3d0], .false.)
+   call check_merge([3d0, 4d0, 0d0], .false.)
+
+   ! Check energy conservation for widely different face speeds.
+   call check_merge([1d-8, 0d0, 1d0], .true.)
+
+   ! At the surface only the inner face speed can change.
+   call check_merge([0d0, 1d0, 2d0], .true., surface=.true.)
+   call check_merge([0d0, 2d0, 2d0], .false., surface=.true.)
+   call check_merge([1d0, 1d0, 2d0], .true., surface=.true.)
+   call check_merge([1d0, 2d0, 0d0], .false., surface=.true.)
+
+   ! At the inner boundary the speed is zero and there is no cell below it.
+   call check_merge([2d0, 1d0, 0d0], .true., center=.true.)
+   call check_merge([0d0, 1d0, 0d0], .false., center=.true.)
+
    write(*,'(a)') 'All native turbulent remap checks passed.'
 
 contains
+
+   subroutine check_merge(vc, expected, surface, center)
+      real(dp), intent(in) :: vc(3)
+      logical, intent(in) :: expected
+      logical, optional, intent(in) :: surface, center
+      real(dp) :: dm(4)
+      real(dp) :: after(2), old_E, new_E
+      logical :: ok, at_surface
+
+      dm = [1d0, 2d0, 4d0, 1d0]
+      if (present(center)) then
+         if (center) dm(4) = 0d0
+      end if
+      at_surface = .false.
+      if (present(surface)) at_surface = surface
+      if (at_surface) dm(1) = 0d0
+      call remap_tdc_merge(dm, vc, after, ok)
+      if (at_surface) call require(after(1) == vc(1), 'changed surface velocity')
+      call require(ok .eqv. expected, 'wrong decision at a convective boundary')
+      if (.not. ok) return
+      if (vc(1) == 0d0) call require(after(1) == 0d0, 'activated outer face')
+      if (vc(3) == 0d0) call require(after(2) == 0d0, 'activated inner face')
+      call require(all(after >= minval(vc) .and. after <= maxval(vc)), 'unbounded merged velocity')
+      old_E = dot_product(dm(1:3) + dm(2:4), vc**2)
+      new_E = dot_product([sum(dm(1:3)), sum(dm(2:4))], after**2)
+      call require(abs(new_E - old_E) <= tolerance*old_E, 'lost turbulent energy on merge')
+   end subroutine check_merge
 
    subroutine evaluate(label)
       character(len=*), intent(in) :: label

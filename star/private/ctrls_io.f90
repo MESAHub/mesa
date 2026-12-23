@@ -280,7 +280,7 @@
     split_merge_amr_nz_logR, split_merge_amr_nz_logtau, split_merge_amr_nz_logT, &
     split_merge_amr_metric_logR_weight, split_merge_amr_metric_logtau_weight, split_merge_amr_metric_logT_weight, &
     split_merge_amr_metric_min_delta_lnR, split_merge_amr_metric_min_delta_lntau, split_merge_amr_metric_min_delta_lnT, &
-    split_merge_amr_reconstruct_pressure_for_u_flag, &
+    split_merge_amr_reconstruct_volume_and_energy, &
 
     ! nuclear reaction parameters
     screening_mode, default_net_name, net_logTcut_lo, net_logTcut_lim, &
@@ -1692,7 +1692,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  s% split_merge_amr_metric_min_delta_lnR = split_merge_amr_metric_min_delta_lnR
  s% split_merge_amr_metric_min_delta_lntau = split_merge_amr_metric_min_delta_lntau
  s% split_merge_amr_metric_min_delta_lnT = split_merge_amr_metric_min_delta_lnT
- s% split_merge_amr_reconstruct_pressure_for_u_flag = split_merge_amr_reconstruct_pressure_for_u_flag
+ s% split_merge_amr_reconstruct_volume_and_energy = split_merge_amr_reconstruct_volume_and_energy
 
  ! nuclear reaction parameters
  s% screening_mode = screening_mode
@@ -3450,7 +3450,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  split_merge_amr_metric_min_delta_lnR = s% split_merge_amr_metric_min_delta_lnR
  split_merge_amr_metric_min_delta_lntau = s% split_merge_amr_metric_min_delta_lntau
  split_merge_amr_metric_min_delta_lnT = s% split_merge_amr_metric_min_delta_lnT
- split_merge_amr_reconstruct_pressure_for_u_flag = s% split_merge_amr_reconstruct_pressure_for_u_flag
+ split_merge_amr_reconstruct_volume_and_energy = s% split_merge_amr_reconstruct_volume_and_energy
  ! nuclear reaction parameters
  screening_mode = s% screening_mode
  default_net_name = s% default_net_name

@@ -282,7 +282,7 @@ hard_limit_for_rel_error_in_energy_conservation = 1d99 !1d-3
    !split_merge_amr_dq_min = 1d-16
 
    split_merge_amr_use_metric_zoning_for_u_flag = .true.
-   split_merge_amr_reconstruct_pressure_for_u_flag = .true.
+   split_merge_amr_reconstruct_volume_and_energy = .true.
    split_merge_amr_metric_logR_weight = 1d0
    split_merge_amr_metric_logtau_weight = 0.5d0
    split_merge_amr_nz_baseline = 2000 ! use 6000 for logR zoning

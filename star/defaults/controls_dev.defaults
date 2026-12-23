@@ -848,18 +848,36 @@
     split_merge_amr_metric_min_delta_lnT = 1d-9
 
 
-      ! split_merge_amr_reconstruct_pressure_for_u_flag
-      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-      ! If true, redistribute internal energy between the children of an
-      ! ``u_flag`` split to preserve the limited pressure gradient.
-      ! The correction preserves total child internal energy and falls back to
-      ! the standard conservative split when no bounded EOS solution exists.
-      ! The pressure target includes MLT or RSP2 turbulent pressure when enabled.
-
+      ! split_merge_amr_reconstruct_volume_and_energy
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      !
+      ! For u_flag or RSP2 with v_flag, match limited pressure and ln T
+      ! differences on an interior split. Keep the original inner and outer
+      ! radii fixed. Solve for the new face radius and the division of
+      ! internal energy. Interpolate luminosity in mass at the new face.
+      !
+      ! For RSP2, conserve the mass integral of w**2, interpolate Y in mass
+      ! and use the trial density in the turbulent pressure. For TDC, conserve
+      ! the mass integral of turbulent energy for either value of
+      ! TDC_include_eturb_in_energy_equation. Interpolate squared face speeds
+      ! on splits. Reject merges that change the surface speed, extend
+      ! convection across a zero speed face or create a new extremum.
+      !
+      ! Account for changes in gravitational energy and, when included in
+      ! the total energy, rotational energy. On a merge, check positivity
+      ! after the kinetic energy change. At fixed split volumes, require
+      ! positive specific internal energy in both new cells.
+      ! Use the standard radius adjustment if the local correction fails.
+      !
+      ! If no bounded solution exists, try matching pressure alone at fixed
+      ! volumes. Also use this fallback at the boundaries, with RTI, mass
+      ! corrections, equal split densities, MLT turbulent pressure or custom
+      ! or tidal moments of inertia when rotational energy is included.
+      ! If pressure matching fails, keep the conservative split.
+      !
       ! ::
 
-    split_merge_amr_reconstruct_pressure_for_u_flag = .false.
+    split_merge_amr_reconstruct_volume_and_energy = .false.
 
 
 ! Solver

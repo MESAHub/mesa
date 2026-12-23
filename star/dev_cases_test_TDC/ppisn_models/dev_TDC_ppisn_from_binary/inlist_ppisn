@@ -231,7 +231,7 @@ mass_fraction_limit_for_Skye = 1d-8
 
    !! this one is turned on in run_star_extras
    split_merge_amr_use_metric_zoning_for_u_flag = .true.
-   split_merge_amr_reconstruct_pressure_for_u_flag = .true.
+   split_merge_amr_reconstruct_volume_and_energy = .true.
 
    ! Divide the previous 2000-zone target in the same 2 to 1 ratio.
    split_merge_amr_nz_logR = 1333
