@@ -46,6 +46,16 @@ else
   FLAGS_COVERAGE :=
 endif
 
+ifeq ($(WITH_LTO),yes)
+  FLAGS_LINK_LTO := $(FLAGS_OPT) $(FLAGS_REPRO) $(FFLAGS_TRAMPOLINE) -flto=auto
+  FLAGS_OPT += -flto -ffat-lto-objects
+  ifneq ($(DYNAMIC),yes)
+    ifeq ($(shell uname),Darwin)
+      LTO_OBJECTS := yes
+    endif
+  endif
+endif
+
 FFLAGS_SHARED  := \
   $(FLAGS_CODE_SANITY) \
   $(FFLAGS_FP_SANITY) \
@@ -71,5 +81,5 @@ FCOMPILE_MODULE_FIXED:= gfortran $(FFLAGS_FIXED) -w -c -fsyntax-only
 CCOMPILE := gcc $(_CFLAGS) -c
 LIB_DEP_ARGS := $(call pkg-config, --libs,$(EXTERNAL_DEPENDS_ON)) $(call pkg-config, --libs --static,$(INTERNAL_DEPENDS_ON))
 LIB_TOOL_STATIC := ar rcs
-LIB_TOOL_DYNAMIC := gfortran -shared $(FLAGS_OPENMP) $(FLAGS_COVERAGE) -o
-EXECUTABLE := gfortran $(FLAGS_OPENMP) $(FLAGS_COVERAGE)
+LIB_TOOL_DYNAMIC := gfortran -shared $(FLAGS_OPENMP) $(FLAGS_COVERAGE) $(FLAGS_LINK_LTO) -o
+EXECUTABLE := gfortran $(FLAGS_OPENMP) $(FLAGS_COVERAGE) $(FLAGS_LINK_LTO)

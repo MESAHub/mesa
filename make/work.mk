@@ -42,6 +42,15 @@ ifeq ($(NOCOMPILE),)
   ALL_DEPS += $(foreach dir,$(patsubst mesa-%,%,$(INTERNAL_DEPENDS_ON)),$(subst %,$(dir),$(BUILD_DIR_)/%/lib/pkgconfig/mesa-%.pc))
 
   include $(MAKE_DIR)/compile.mk
+  ifeq ($(LTO_OBJECTS),yes)
+    # Give GCC the module objects directly. Keep work replacements out of the list.
+    lto_package := $(filter mesa-$(MODULE_NAME),$(INTERNAL_DEPENDS_ON))
+    lto_libs := $(call pkg-config,--libs-only-l --static,$(lto_package))
+    lto_modules := $(filter $(SUBDIRS),$(patsubst -l%,%,$(lto_libs)))
+    lto_objects := $(foreach m,$(lto_modules),$(call pkg-config,--variable=lto_objects,mesa-$(m)))
+    lto_skip := $(addprefix %/,$(notdir $(OBJS) $(LTO_EXCLUDE)))
+    LIB_DEP_ARGS := $(addprefix $(BUILD_DIR_)/,$(filter-out $(lto_skip),$(lto_objects))) $(LIB_DEP_ARGS)
+  endif
   include $(MAKE_DIR)/link-exec.mk
 
   all: $(OBJ_OUT)
