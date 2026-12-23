@@ -85,6 +85,11 @@ conserving total angular momentum. See
 Bug Fixes
 ---------
 
+The white dwarf phase separation routine now uses a minimum mass
+tolerance of :math:`10^{-14} M_\star` when locating the previous
+crystallization boundary to account for roundoff during remeshing
+when ``min_dq`` is small.
+
 Fixes to finite difference stencils in constructing rotational mixing
 coefficients. This leads to smoother, less noisy rotational mixing profiles.
 
@@ -252,6 +257,12 @@ See `gh-1112 <https://github.com/MESAHub/mesa/pull/1112>`_.
 Test Suite
 ----------
 
+- Several white dwarf test cases now use smaller values of ``min_dq``
+  and ``min_dq_for_split`` to better resolve the surface convection zone.
+  Reducing ``min_dq`` alone can leave cells immediately below the surface
+  much more massive than the surface cell. See
+  `gh-1100 <https://github.com/MESAHub/mesa/issues/1100>`_ and
+  `gh-1107 <https://github.com/MESAHub/mesa/pull/1107>`_.
 - In ``1M_pre_ms_to_wd``, a run with ``dX_div_X_limit(1) = 50d0`` on the red
   giant branch reaches the onset of the core helium flash in an order
   of magnitude fewer timesteps. See `gh-1112 <https://github.com/MESAHub/mesa/pull/1112>`_.
