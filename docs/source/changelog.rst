@@ -35,6 +35,10 @@ for RSP, or ``use_Pvsc_art_visc`` for ``v_flag`` hydrodynamics.
 New Features
 ------------
 
+The history and profile files can now be written as HDF5 instead of text, by setting
+:ref:`reference/controls:log_file_format` to ``'hdf5'``. The default is still text.
+See :ref:`using_mesa/output:HDF5 logs` for a description of the files.
+
 MESA's documentation now includes a generated :ref:`Test Suite Gallery <tagoverview>` using metadata from test case ``README.rst`` files. The gallery groups test cases by module, physics, numerical method, workflow, and stellar object or phase. This change makes it easier to understand the purpose of each test case, and can help users more easily find a useful starting point for a MESA project. Details on the implementation can be found in :ref:`developing/test_suite:Gallery tags`.
 
 Diffusive overshooting (overmixing) prescriptions now support a

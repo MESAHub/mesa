@@ -167,6 +167,7 @@
          character (len=maxlen_history_column_name) :: trace_history_value_name(50)
 
          character (len=strlen) :: log_directory
+         character (len=strlen) :: log_file_format
          character (len=strlen) :: star_history_name
          character (len=strlen) :: star_history_header_name
          character (len=strlen) :: star_history_dbl_format, &

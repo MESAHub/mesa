@@ -223,6 +223,33 @@
     log_directory = 'LOGS'
 
 
+      ! log_file_format
+      ! ~~~~~~~~~~~~~~~
+
+      ! format of the history and profile files (case insensitive)
+
+      ! ``'ascii'``
+      !   Text files.
+
+      ! ``'hdf5'`` (or ``'h5'``)
+      !   HDF5 files. They hold the same rows, columns, and header items as the
+      !   text files, but are several times smaller.
+      !   See :ref:`using_mesa/output:HDF5 logs` for the layout.
+
+      ! With HDF5, the file names set by the other controls get the extension ``.h5``,
+      ! replacing ``.data`` if they end in that. So by default the files are ``history.h5``,
+      ! ``profile1.h5``, etc. The profile index and the files for pulsation codes do not change.
+      ! These controls have no effect on HDF5 files: ``star_history_header_name``,
+      ! ``star_history_*_format``, ``profile_data_header_suffix``, and ``profile_*_format``.
+
+      ! If you change the format and then restart from a photo, the new history file
+      ! starts at the restart. The old one is left as it is.
+
+      ! ::
+
+    log_file_format = 'ascii'
+
+
       ! do_history_file
       ! ~~~~~~~~~~~~~~~
 

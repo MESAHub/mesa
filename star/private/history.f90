@@ -60,6 +60,7 @@ contains
       use net_def, only : Net_General_Info, get_net_ptr
       use colors_def, only: Colors_General_Info, get_colors_ptr
       use colors_lib, only: how_many_colors_history_columns, data_for_colors_history_columns
+      use log_hdf5, only: log_hdf5_t, use_hdf5_logs, log_file_name, can_append_hdf5_log, move_hdf5_log_aside
       type (star_info), pointer :: s
 
       logical, intent(in) :: write_flag
@@ -86,7 +87,12 @@ contains
       type(net_general_info), pointer :: g => null()
       type(colors_general_info), pointer :: colors_settings => null()
 
-      logical :: history_file_exists
+      logical :: history_file_exists, start_new_file, write_ascii, write_hdf5
+
+      type (log_hdf5_t) :: h5
+      character (len = maxlen_history_column_name), allocatable :: h5_names(:)
+      logical, allocatable :: h5_is_int(:)
+      real(dp), allocatable :: h5_vals(:)
 
       include 'formats'
 
@@ -95,6 +101,10 @@ contains
       txt_fmt = s% star_history_txt_format
 
       ierr = 0
+
+      write_hdf5 = write_flag .and. use_hdf5_logs(s)
+      write_ascii = write_flag .and. .not. write_hdf5
+      start_new_file = .false.
 
       call get_net_ptr(s% net_handle, g, ierr)
       if(ierr/=0) return
@@ -200,6 +210,10 @@ contains
       nullify(extra_binary_col_vals)
       nullify(colors_col_names)
       nullify(colors_col_vals)
+      nullify(extra_header_item_names)
+      nullify(extra_header_item_vals)
+
+      if (write_hdf5) allocate(h5_names(n), h5_is_int(n), h5_vals(n))
 
       if (num_extra_cols > 0) then
          allocate(&
@@ -309,10 +323,19 @@ contains
       if (write_flag .and. (open_close_log .or. s% model_number == -100)) then
          if(.not. folder_exists(trim(s% log_directory))) call mkdir(trim(s% log_directory))
 
-         fname = trim(s% log_directory) // '/' // trim(s% star_history_name)
+         fname = trim(s% log_directory) // '/' // trim(log_file_name(s, s% star_history_name))
          inquire(file = trim(fname), exist = history_file_exists)
-         if ((.not. history_file_exists) .or. &
-            s% doing_first_model_of_run .or. s% need_to_set_history_names_etc) then
+         start_new_file = (.not. history_file_exists) .or. &
+            s% doing_first_model_of_run .or. s% need_to_set_history_names_etc
+         if (write_hdf5) then
+            ! the file itself is written at the end, once all the values are known
+            if (.not. start_new_file) then
+               if (.not. can_append_hdf5_log(fname, n)) then
+                  call move_hdf5_log_aside(fname, s% model_number)
+                  start_new_file = .true.
+               end if
+            end if
+         else if (start_new_file) then
             ierr = 0
             if (len_trim(s% star_history_header_name) > 0) then
                fname = trim(s% log_directory) // '/' // trim(s% star_history_header_name)
@@ -350,7 +373,7 @@ contains
          envelope_fraction_left = 1
       end if
 
-      if (write_flag .and. i0 == 1) then  ! write values at start of log
+      if (start_new_file) then  ! write values at start of log
 
          num_extra_header_items = s% how_many_extra_history_header_items(s% id)
          if (num_extra_header_items > 0) then
@@ -377,36 +400,13 @@ contains
             end do
          end if
 
-         do i = 1, 3
-            col = 0
-            call write_string(io, col, i, 'version_number', version_number)
-            call write_string(io, col, i, 'compiler', compiler_name)
-            call write_string(io, col, i, 'build', compiler_version_name)
-            call write_string(io, col, i, 'MESA_SDK_version', mesasdk_version_name)
-            call write_string(io, col, i, 'math_backend', math_backend)
-            call write_string(io, col, i, 'date', date)
-            !call write_val(io, col, i, 'initial_mass', s% initial_mass)
-            !call write_val(io, col, i, 'initial_z', s% initial_z)
-            call write_val(io, col, i, 'burn_min1', s% burn_min1)
-            call write_val(io, col, i, 'burn_min2', s% burn_min2)
-
-            call write_val(io, col, i, 'msun', msun)
-            call write_val(io, col, i, 'rsun', rsun)
-            call write_val(io, col, i, 'lsun', lsun)
-
-            do j = 1, num_extra_header_items
-               call write_val(io, col, i, &
-                  extra_header_item_names(j), extra_header_item_vals(j))
+         if (write_ascii) then
+            do i = 1, 3
+               call write_header(i)
+               write(io, '(A)')
             end do
-
             write(io, '(A)')
-
-         end do
-
-         write(io, '(A)')
-
-         if (num_extra_header_items > 0) &
-            deallocate(extra_header_item_names, extra_header_item_vals)
+         end if
 
       end if
 
@@ -423,7 +423,7 @@ contains
          col = 0
          if (i==3) then
 
-            if (write_flag .and. i0 == 1 .and. len_trim(s% star_history_header_name) > 0) then
+            if (write_ascii .and. i0 == 1 .and. len_trim(s% star_history_header_name) > 0) then
                close(io)
                fname = trim(s% log_directory) // '/' // trim(s% star_history_name)
                open(newunit = io, file = trim(fname), action = 'write', status = 'replace', iostat = ierr)
@@ -495,11 +495,20 @@ contains
             call do_color_col(i, j, numcols + num_extra_cols + num_binary_cols + num_extra_binary_cols)
          end do
 
-         if (write_flag) write(io, *)
+         if (write_ascii) write(io, *)
 
       end do
 
-      if (open_close_log .and. write_flag) close(io)
+      if (open_close_log .and. write_ascii) close(io)
+
+      if (write_hdf5) then
+         call do_write_hdf5
+         if (ierr /= 0) then
+            write(*, *) 'failed to write ' // trim(fname)
+            call dealloc
+            return
+         end if
+      end if
 
       call dealloc
 
@@ -529,6 +538,8 @@ contains
          if (associated(extra_binary_col_vals)) deallocate(extra_binary_col_vals)
          if (associated(colors_col_names)) deallocate(colors_col_names)
          if (associated(colors_col_vals)) deallocate(colors_col_vals)
+         if (associated(extra_header_item_names)) deallocate(extra_header_item_names)
+         if (associated(extra_header_item_vals)) deallocate(extra_header_item_vals)
 
          nullify(mixing_type)
          nullify(mix_relr_type)
@@ -543,15 +554,57 @@ contains
          nullify(extra_binary_col_vals)
          nullify(colors_col_names)
          nullify(colors_col_vals)
+         nullify(extra_header_item_names)
+         nullify(extra_header_item_vals)
 
       end subroutine dealloc
+
+
+      subroutine write_header(pass)
+         integer, intent(in) :: pass
+         integer :: j
+         col = 0
+         call write_string(io, col, pass, 'version_number', version_number)
+         call write_string(io, col, pass, 'compiler', compiler_name)
+         call write_string(io, col, pass, 'build', compiler_version_name)
+         call write_string(io, col, pass, 'MESA_SDK_version', mesasdk_version_name)
+         call write_string(io, col, pass, 'math_backend', math_backend)
+         call write_string(io, col, pass, 'date', date)
+         !call write_val(io, col, pass, 'initial_mass', s% initial_mass)
+         !call write_val(io, col, pass, 'initial_z', s% initial_z)
+         call write_val(io, col, pass, 'burn_min1', s% burn_min1)
+         call write_val(io, col, pass, 'burn_min2', s% burn_min2)
+
+         call write_val(io, col, pass, 'msun', msun)
+         call write_val(io, col, pass, 'rsun', rsun)
+         call write_val(io, col, pass, 'lsun', lsun)
+
+         do j = 1, num_extra_header_items
+            call write_val(io, col, pass, &
+               extra_header_item_names(j), extra_header_item_vals(j))
+         end do
+      end subroutine write_header
+
+
+      subroutine do_write_hdf5
+         if (start_new_file) then
+            call h5% create(fname)
+            call write_header(3)
+            call h5% write_columns(h5_names, h5_is_int)
+            call h5% create_growing_table(n)
+         else
+            call h5% open(fname)
+         end if
+         call h5% append_row(h5_vals)
+         call h5% close(ierr)
+      end subroutine do_write_hdf5
 
 
       subroutine do_extra_col(pass, j, col_offset)
          integer, intent(in) :: pass, j, col_offset
          include 'formats'
          if (pass == 1) then
-            if (write_flag) write(io, fmt = int_fmt, advance = 'no') j + col_offset
+            if (write_ascii) write(io, fmt = int_fmt, advance = 'no') j + col_offset
          else if (pass == 2) then
             call do_name(j + col_offset, extra_col_names(j))
          else if (pass == 3) then
@@ -563,7 +616,7 @@ contains
       subroutine do_binary_col(pass, j, col_offset)
          integer, intent(in) :: pass, j, col_offset
          if (pass == 1) then
-            if (write_flag) write(io, fmt = int_fmt, advance = 'no') j + col_offset
+            if (write_ascii) write(io, fmt = int_fmt, advance = 'no') j + col_offset
          else if (pass == 2) then
             call do_name(j + col_offset, binary_col_names(j))
          else if (pass == 3) then
@@ -575,7 +628,7 @@ contains
       subroutine do_extra_binary_col(pass, j, col_offset)
          integer, intent(in) :: pass, j, col_offset
          if (pass == 1) then
-            if (write_flag) write(io, fmt = int_fmt, advance = 'no') j + col_offset
+            if (write_ascii) write(io, fmt = int_fmt, advance = 'no') j + col_offset
          else if (pass == 2) then
             call do_name(j + col_offset, extra_binary_col_names(j))
          else if (pass == 3) then
@@ -587,7 +640,7 @@ contains
       subroutine do_color_col(pass, j, col_offset)
          integer, intent(in) :: pass, j, col_offset
          if (pass == 1) then
-            if (write_flag) write(io, fmt = int_fmt, advance = 'no') j + col_offset
+            if (write_ascii) write(io, fmt = int_fmt, advance = 'no') j + col_offset
          else if (pass == 2) then
             call do_name(j + col_offset, colors_col_names(j))
          else if (pass == 3) then
@@ -601,7 +654,8 @@ contains
          integer, intent(in) :: j
          integer :: ierr
          character (len = *), intent(in) :: col_name
-         if (write_flag) write(io, fmt = txt_fmt, advance = 'no') trim(col_name)
+         if (write_ascii) write(io, fmt = txt_fmt, advance = 'no') trim(col_name)
+         if (write_hdf5) h5_names(j) = trim(col_name)
          if (associated(names)) names(j) = trim(col_name)
          if (s% need_to_set_history_names_etc) then
             call integer_dict_define(s% history_names_dict, col_name, j, ierr)
@@ -933,7 +987,7 @@ contains
 
       subroutine do_col_pass1  ! write the column number
          col = col + 1
-         if (write_flag) write(io, fmt = int_fmt, advance = 'no') col
+         if (write_ascii) write(io, fmt = int_fmt, advance = 'no') col
       end subroutine do_col_pass1
 
 
@@ -1208,12 +1262,16 @@ contains
       subroutine do_val(j, val)
          integer, intent(in) :: j
          real(dp), intent(in) :: val
-         if (write_flag) then
+         if (write_ascii) then
             if (is_bad_num(val)) then
                write(io, fmt = dbl_fmt, advance = 'no') -1d99
             else
                write(io, fmt = dbl_fmt, advance = 'no') val
             end if
+         else if (write_hdf5) then
+            h5_vals(j) = val
+            if (is_bad_num(val)) h5_vals(j) = -1d99
+            h5_is_int(j) = .false.
          end if
          if (associated(vals)) vals(j) = val
          if (associated(is_int)) is_int(j) = .false.
@@ -1223,7 +1281,12 @@ contains
       subroutine do_int_val(j, val)
          integer, intent(in) :: j
          integer, intent(in) :: val
-         if (write_flag) write(io, fmt = int_fmt, advance = 'no') val
+         if (write_ascii) then
+            write(io, fmt = int_fmt, advance = 'no') val
+         else if (write_hdf5) then
+            h5_vals(j) = dble(val)
+            h5_is_int(j) = .true.
+         end if
          if (associated(vals)) vals(j) = dble(val)
          if (associated(is_int)) is_int(j) = .true.
       end subroutine do_int_val
@@ -1233,6 +1296,11 @@ contains
          integer, intent(inout) :: col
          character(len = *), intent(in) :: name, val
          character(len = strlen) :: my_val
+
+         if (write_hdf5) then
+            call h5% write_attr(name, val)
+            return
+         end if
 
          my_val = '"' // trim(val) // '"'
          if (pass == 1) then
@@ -1267,6 +1335,10 @@ contains
          integer, intent(inout) :: col
          character (len = *), intent(in) :: name
          real(dp), intent(in) :: val
+         if (write_hdf5) then
+            call h5% write_attr(name, val)
+            return
+         end if
          if (pass == 1) then
             col = col + 1
             write(io, fmt = int_fmt, advance = 'no') col
