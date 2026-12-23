@@ -8,7 +8,8 @@ Output files
 
 
 By default, MESA stores its data in the `LOGS` directory. The data files
-are text-based and can be fed into your favorite plotting program. You
+are text-based (or, optionally, `HDF5 <#hdf5-logs>`__) and can be fed into your
+favorite plotting program. You
 should visit the
 `Add-ons <https://mesastar.org/marketplace/add-ons/>`__ section
 of the MESA forum and see if someone has contributed code in your
@@ -62,6 +63,44 @@ Each profile includes both a set of global properties of the star, such
 as its age, and a large set of properties for each point in the model of
 the star given one line per point. In each case, the lines of data are
 preceded by a line with column numbers and a line with column names.
+
+HDF5 logs
+~~~~~~~~~
+
+To write the history and profiles as `HDF5 <https://www.hdfgroup.org/solutions/hdf5/>`__
+files instead of text, set
+
+.. code:: fortran
+
+   log_file_format = 'hdf5'
+
+in the ``&controls`` section of your inlist
+(see :ref:`reference/controls:log_file_format`). The files are then called
+``history.h5``, ``profile1.h5``, and so on, while ``profiles.index`` is still a
+text file. What is saved, and when, does not depend on the format: it is set
+by the same controls, column lists, and ``run_star_extras`` hooks.
+
+Each file contains
+
+- ``data``: the values, as double precision numbers, with one row per logged
+  model (history) or per zone (profile),
+- ``column_names``: the names of the columns of ``data``,
+- ``column_is_int``: 1 for the columns that hold integers, otherwise 0,
+
+and the header items as attributes of the file. For example, in Python with
+`h5py <https://www.h5py.org>`__:
+
+.. code:: python
+
+   import h5py
+
+   with h5py.File('LOGS/history.h5') as f:
+      names = [name.decode() for name in f['column_names']]
+      star_age = f['data'][:, names.index('star_age')]
+      version = f.attrs['version_number'].decode()
+
+As with ``history.data``, rows made obsolete by a restart are not removed from
+``history.h5``.
 
 
 Selecting output quantities

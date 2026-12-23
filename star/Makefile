@@ -98,6 +98,7 @@ SRCS := \
    private/init_model.f90 \
    private/ionization_potentials.f90 \
    private/kap_support.f90 \
+   private/log_hdf5.f90 \
    private/reconstructed_face_support.f90 \
    private/magnetic_diffusion.f90 \
    private/mass_utils.f90 \
