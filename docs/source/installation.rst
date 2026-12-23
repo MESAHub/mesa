@@ -117,14 +117,12 @@ uses export to set variables):
     # add shmesa (the MESA command line tool) to your PATH
     export PATH=$PATH:$MESA_DIR/scripts/shmesa
 
-Note: On some versions of macOS (15.2/15.3),
-if you see the error
-`ld: library 'z' not found`
-on a Mac you may also need to add:
+.. note::
 
-.. code-block:: shell
+   On macOS 15.4 and later, leave ``SDKROOT`` unset when using the MESA SDK.
 
-    export SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
+   If you get ``ld: library 'z' not found`` on macOS 15.2 or 15.3,
+   try the :ref:`workaround in Troubleshooting <macos-sdkroot>`.
 
 If your machine uses csh as its shell, use ``setenv`` instead of ``export``.
 
@@ -200,6 +198,22 @@ and if you're using the MESA SDK, execute the command::
 Confirm that
 these showed the directories where you have installed MESA and the MESA
 SDK. If they did not, please re-read the instructions on how to :ref:`environment`.
+
+On macOS 15.4 and later, if you get ``unknown type name 'FILE'`` in
+``stdio.h``, run ``echo $SDKROOT`` to check whether ``SDKROOT`` is set.
+If it prints a path, remove the corresponding ``export SDKROOT=...``
+line from your shell start-up file (e.g., ``~/.zshrc``) and run
+``unset SDKROOT`` in the same terminal before retrying ``./install``.
+
+.. _macos-sdkroot:
+
+On macOS 15.2 or 15.3, if you get the error ``ld: library 'z' not found``,
+try setting ``SDKROOT`` for that installation only. In bash or zsh, run
+the following from ``$MESA_DIR``.
+
+.. code-block:: shell
+
+    SDKROOT="$(xcrun --sdk macosx --show-sdk-path)" ./install
 
 Confirm that you installed the MESA SDK correctly
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
