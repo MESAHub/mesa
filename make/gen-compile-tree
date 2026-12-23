@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 
-from dataclasses import dataclass
 from pathlib import Path
 from os import environ
 from textwrap import dedent
 import re
 
 
-@dataclass
 class IncludeFile:
-    real_location: Path
-    ref_location: str
+    def __init__(self, real_location: Path, ref_location: str) -> None:
+        self.real_location = real_location
+        self.ref_location = ref_location
 
 
 module_name = environ["MODULE_NAME"]
@@ -24,7 +23,7 @@ module_path_ref = f"$(MODULE_PATH_{module_name})"
 
 dep_provided_modules = environ["DEP_PROVIDED_MODULES"].split()
 
-includes: dict[str, IncludeFile] = {}
+includes = {}
 mod_files = {Path(mod).name: mod for mod in dep_provided_modules}
 
 for module, include_path in (
@@ -44,11 +43,16 @@ for loc in module_include_locs.split():
             )
 
 
-@dataclass
 class Node:
-    outputs: set
-    dependencies: set
-    unresolved_dependencies: set
+    def __init__(
+        self,
+        outputs,
+        dependencies,
+        unresolved_dependencies,
+    ) -> None:
+        self.outputs = outputs
+        self.dependencies = dependencies
+        self.unresolved_dependencies = unresolved_dependencies
 
 
 def process_file(filename: Path):
@@ -63,27 +67,36 @@ def process_file(filename: Path):
         for line in fh:
             line = line.strip()
 
-            if m := re.fullmatch(r"module\s+([^\s!]*)\s*(!.*)?", line):
+            m = re.fullmatch(r"module\s+([^\s!]*)\s*(!.*)?", line)
+            if m:
                 current_mod = m.group(1).lower()
                 output_files.add(f"{build_dir_ref}/modules/{current_mod}.mod")
+                continue
 
-            elif m := re.match(r"module\s+(subroutine|function)", line):
+            m = re.match(r"module\s+(subroutine|function)", line)
+            if m:
                 output_files.add(f"{build_dir_ref}/modules/{current_mod}.smod")
+                continue
 
-            elif m := re.match(r"use\s+([^\s,]*)", line):
+            m = re.match(r"use\s+([^\s,]*)", line)
+            if m:
                 try:
                     dependencies.add(mod_files[f"{m.group(1).lower()}.mod"])
                 except KeyError:
                     potential_internal_deps.add(
                         f"{build_dir_ref}/modules/{m.group(1).lower()}.mod"
                     )
+                continue
 
-            elif m := re.fullmatch(r"submodule\s+\((?:[^:]*:)*([^\)])\)\s+(.*)", line):
+            m = re.fullmatch(r"submodule\s+\((?:[^:]*:)*([^\)])\)\s+(.*)", line)
+            if m:
                 current_mod = m.group(2).lower()
                 dependencies.add(f"{build_dir_ref}/modules/{m.group(1).lower()}.smod")
                 output_files.add(f"{build_dir_ref}/modules/{current_mod}.mod")
+                continue
 
-            elif m := re.match("#?include (?:'|\")([^'\"]*)(?:'|\")", line):
+            m = re.match("#?include (?:'|\")([^'\"]*)(?:'|\")", line)
+            if m:
                 try:
                     include_data = includes[m.group(1)]
                 except KeyError:
@@ -92,6 +105,7 @@ def process_file(filename: Path):
                 handles.append(fh)
                 dependencies.add(include_data.ref_location)
                 fh = iter(include_data.real_location.read_text().splitlines())
+                continue
 
     return Node(
         output_files,
