@@ -1,6 +1,9 @@
 module test_binary_mod
 
    use binary_lib
+   use binary_evolve, only: binary_set_old_to_current, binary_prepare_to_redo, binary_prepare_to_retry
+   use binary_photos, only: binary_photo_read
+   use run_binary_support, only: binary_controls
    use binary_timestep, only: binary_pick_next_timestep
    use binary_wind, only: Tout_enhance_wind
    use binary_def
@@ -15,7 +18,8 @@ module test_binary_mod
 contains
 
    subroutine do_test
-      integer :: binary_id, id, id2, ierr, res, point_mass_i
+      integer :: binary_id, id, id2, ierr, res, point_mass_i, iounit
+      real(dp), parameter :: mdot = -1d-8*Msun/secyer
       real(dp) :: fL2
       type(binary_info), pointer :: b
       type(star_info), pointer :: s, s2
@@ -96,6 +100,29 @@ contains
 
       write (*, 1) 'fL2', fL2  ! should be 0.0
 
+      write (*, *) 'check stellar assignments on restart'
+      b% m1 = 1d0
+      b% m2 = 2d0
+      b% photo_digits = 3
+      do point_mass_i = 1, 2
+         nullify(b% s1, b% s2)
+         b% point_mass_i = point_mass_i
+         b% have_star_1 = point_mass_i /= 1
+         b% have_star_2 = point_mass_i /= 2
+         b% donor_id = -1
+         b% accretor_id = -1
+         call binary_controls(id, binary_id, ierr)
+         if (ierr /= 0) call mesa_error(__FILE__, __LINE__, 'binary_controls failed')
+         if (b% have_star_1) then
+            if (.not. associated(b% s1, s) .or. associated(b% s2) .or. s% initial_mass /= b% m1) &
+               call mesa_error(__FILE__, __LINE__, 'wrong star 1 assignment')
+         else
+            if (.not. associated(b% s2, s) .or. associated(b% s1) .or. s% initial_mass /= b% m2) &
+               call mesa_error(__FILE__, __LINE__, 'wrong star 2 assignment')
+         end if
+      end do
+
+      write (*, *) 'check wind enhancement'
       ! At R/RL = 1/2 the wind enhancement factor is 1 + B_wind/64.
       call alloc_star(id2, ierr)
       if (ierr /= 0) call mesa_error(__FILE__, __LINE__, 'failed to allocate star 2')
@@ -142,6 +169,64 @@ contains
       deallocate(b% theta_co, b% time_co)
       nullify(b% s1, b% s2, s2)
       call free_star(id2, ierr)
+
+      write (*, *) 'check retry and redo on restart'
+      b% m = [b% m1, b% m2]*Msun
+      b% r = [Rsun, 0d0]
+      call binary_set_separation_eccentricity(binary_id, 3*Rsun, 0d0, ierr)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__, 'failed to set binary orbit')
+      b% model_number = 10
+      b% dt = 1d0
+      b% env = [1d0, 0d0]
+      b% using_jdot_mb = .false.
+      b% ignore_rlof_flag = .false.
+      b% model_twins_flag = .false.
+      b% CE_flag = .false.
+      b% CE_init = .false.
+      b% CE_num1 = 0
+      b% CE_num2 = 0
+      b% CE_lambda1 = 0d0
+      b% CE_lambda2 = 0d0
+      b% CE_Ebind1 = 0d0
+      b% CE_Ebind2 = 0d0
+      b% CE_years_detached = 0d0
+      b% ixtra = 0
+      b% xtra = 0d0
+      b% lxtra = .false.
+
+      ! A photo saved at termination can have stale _old values.
+      b% binary_age_old = 9d0
+      b% binary_age = 10d0
+      b% mtransfer_rate = mdot
+      b% change_factor = 1.25d0
+      call binary_set_old_to_current(b)
+
+      ! Keep the trial mdot on redo and restore the saved mdot on retry.
+      b% num_tries = 1
+      b% binary_age = 11d0
+      b% separation = 3.01d0*Rsun
+      b% mtransfer_rate = 2*mdot
+      res = binary_prepare_to_redo(b)
+      if (res /= redo .or. b% binary_age /= 10d0 .or. b% separation /= 3*Rsun .or. &
+          b% mtransfer_rate /= 2*mdot .or. b% change_factor /= 1.25d0) &
+         call mesa_error(__FILE__, __LINE__, 'wrong state after redo')
+
+      b% binary_age = 11d0
+      b% separation = 3.01d0*Rsun
+      b% change_factor = 2d0
+      res = binary_prepare_to_retry(b)
+      if (res /= retry .or. b% binary_age /= 10d0 .or. b% separation /= 3*Rsun .or. &
+          b% mtransfer_rate /= mdot .or. b% change_factor /= 1.25d0) &
+         call mesa_error(__FILE__, __LINE__, 'wrong state after retry')
+
+      write (*, *) 'check truncated binary photo (expect error)'
+      ! The next read would return EOF.
+      open(newunit=iounit, status='scratch', form='unformatted')
+      write(iounit) 0d0
+      rewind(iounit)
+      call binary_photo_read(binary_id, iounit, ierr)
+      close(iounit)
+      if (ierr <= 0) call mesa_error(__FILE__, __LINE__, 'expected a short record error')
 
       write (*, '(a)') 'done'
 
