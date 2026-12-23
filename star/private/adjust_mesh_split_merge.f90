@@ -948,7 +948,6 @@
          ierr = 0
          s% need_to_setvars = .true.
          nh = s% num_superad_reduction_history
-         star_PE0 = get_star_PE(s)
          nz = s% nz
 
          s% num_hydro_merges = s% num_hydro_merges+1
@@ -1031,8 +1030,6 @@
             volume = shell_volume(s, i) + shell_volume(s, ip)
             delta_E = split_delta_energy(s, i, dm_i/dm, s% r(ip), [j_rot_new, j_rot_p1_new])
          end if
-         s% dm(i) = dm
-         s% dq(i) = dm/s% xmstar
 
          if (s% RTI_flag) &
             s% alpha_RTI(i) = (dm_i*s% alpha_RTI(i) + dm_ip*s% alpha_RTI(ip))/dm
@@ -1062,6 +1059,9 @@
          local_merge = .false.
          if (use_volume) local_merge = volume > 0d0 .and. &
             min(s% energy(i), s% energy(ip), cell_ie/dm) + delta_E > 0d0
+         if (.not. local_merge) star_PE0 = get_star_PE(s)
+         s% dm(i) = dm
+         s% dq(i) = dm/s% xmstar
          s% energy(i) = cell_ie/dm
          if (local_merge) s% energy(i) = s% energy(i) + delta_E
 
@@ -1240,24 +1240,45 @@
       end subroutine get_fixed_R_center_radius_scale
 
 
-      real(dp) function get_star_PE(s, frac) result(totPE)
+      real(dp) function face_potential(s, k, scale) result(phi)
          type (star_info), pointer :: s
-         real(dp), optional, intent(in) :: frac
+         integer, intent(in) :: k
+         real(dp), intent(in) :: scale
+         real(dp) :: r
+
+         if (k > s% nz) then
+            phi = 0d0
+            if (s% R_center > 0d0) phi = -s% cgrav(s% nz)*s% M_center/s% R_center
+            return
+         end if
+         r = s% r(k)
+         if (scale /= 1d0) r = s% R_center + scale*(r - s% R_center)
+         phi = -s% cgrav(k)*s% m(k)/r
+      end function face_potential
+
+
+      real(dp) function get_star_PE(s, frac, i_split, cell_PE_old) result(totPE)
+         type (star_info), pointer :: s
+         real(dp), optional, intent(in) :: frac, cell_PE_old
+         integer, optional, intent(in) :: i_split
          integer :: k
-         real(dp) :: r, scale, phi_inner, phi_outer
+         real(dp) :: scale, phi_inner, phi_outer, cell_PE
 
          scale = 1d0
          if (present(frac)) scale = frac
 
          ! Use the same face potentials as the energy equation.
          totPE = 0d0
-         phi_inner = 0d0
-         if (s% R_center > 0d0) phi_inner = -s% cgrav(s% nz)*s% M_center/s% R_center
+         phi_inner = face_potential(s, s% nz+1, scale)
          do k=s% nz, 1, -1
-            r = s% r(k)
-            if (scale /= 1d0) r = s% R_center + scale*(r - s% R_center)
-            phi_outer = -s% cgrav(k)*s% m(k)/r
-            totPE = totPE + 0.5d0*s% dm(k)*(phi_inner + phi_outer)
+            phi_outer = face_potential(s, k, scale)
+            cell_PE = 0.5d0*s% dm(k)*(phi_inner + phi_outer)
+            ! For the pre-split sum use the original shell in place of the two new cells.
+            if (present(i_split) .and. present(cell_PE_old)) then
+               if (k == i_split+1) cell_PE = 0d0
+               if (k == i_split) cell_PE = cell_PE_old
+            end if
+            totPE = totPE + cell_PE
             phi_inner = phi_outer
          end do
       end function get_star_PE
@@ -1267,7 +1288,7 @@
          type (star_info), pointer :: s
          integer, intent(in) :: k
          real(dp), intent(out) :: Etot, KE, PE, IE, Etrb
-         real(dp) :: dm, mC, v0, v1, rL, rC
+         real(dp) :: dm, v0, v1
          include 'formats'
          dm = s% dm(k)
          if (s% u_flag) then
@@ -1289,18 +1310,7 @@
          else
             Etrb = 0d0
          end if
-         if (s% cgrav(k) == 0) then
-            PE = 0
-         else
-            if (k == s% nz) then
-               rL = s% R_center
-            else
-               rL = s% r(k+1)
-            end if
-            rC = 0.5d0*(rL + s% r(k))
-            mC = s% m(k) - 0.5d0*dm
-            PE = -s% cgrav(k)*mC*dm/rC
-         end if
+         PE = 0.5d0*dm*(face_potential(s, k, 1d0) + face_potential(s, k+1, 1d0))
          Etot = IE + KE + PE + Etrb
          if (is_bad(Etot + IE + KE + PE) .or. &
              IE <= 0 .or. KE < 0) then
@@ -1393,7 +1403,6 @@
 
          ierr = 0
          call get_reconstruction_flags(s, remap_tdc, use_volume, use_pressure_reconstruction)
-         star_PE0 = get_star_PE(s)
          s% need_to_setvars = .true.
          nz = s% nz
          nh = s% num_superad_reduction_history
@@ -1987,6 +1996,7 @@
          if (ierr /= 0) return  ! call mesa_error(__FILE__,__LINE__,'update_xh_eos_and_kap failed in do_split')
 
          if (.not. local_energy) then
+            star_PE0 = get_star_PE(s, i_split=i, cell_PE_old=cell_PE_old)
             star_PE1 = get_star_PE(s)
             call revise_star_radius(s, star_PE0, star_PE1, ierr)
             if (ierr /= 0) return
@@ -2122,17 +2132,27 @@
          real(dp), intent(in) :: f, r_mid
          real(dp), optional, intent(in) :: merged_j(2)
          real(dp) :: ro, ri, mi, inner_term, outer, inner, dm, dm_above
+         real(dp) :: G_mid, dG_outer, dG_inner
 
+         ! Use radius and gravity differences to avoid cancellation in thin shells.
+         G_mid = s% cgrav(i+1)
+         dG_outer = s% cgrav(i) - G_mid
          ro = s% r(i)
          ri = s% R_center
          mi = s% M_center
          if (i+1 < s% nz) then
             ri = s% r(i+2)
             mi = s% m(i+2)
+            dG_inner = f*(s% cgrav(i+2) - G_mid)
+         else
+            ! At R_center the potential uses cgrav of the innermost cell on each mesh.
+            dG_inner = dG_outer
          end if
          inner_term = -f*mi
          if (ri > 0d0) inner_term = f*mi*(r_mid-ri)/ri
-         delta = 0.5d0*s% cgrav(i)/r_mid*((1d0-f)*s% m(i)*(r_mid-ro)/ro + inner_term)
+         delta = 0.5d0*G_mid/r_mid*((1d0-f)*s% m(i)*(r_mid-ro)/ro + inner_term)
+         delta = delta + 0.5d0*(1d0-f)*dG_outer*s% m(i)/ro
+         if (ri > 0d0) delta = delta + 0.5d0*dG_inner*mi/ri
          if (.not. (s% rotation_flag .and. s% include_rotation_in_total_energy)) return
 
          outer = face_energy(i, ro, s% j_rot(i))
@@ -2174,6 +2194,7 @@
          real(dp), intent(in) :: f, volume, p0, delta_P, delta_lnT, p_min, p_max, lnT_min, lnT_max, e_min, e_max
          logical, intent(out) :: accepted
          integer :: ip, iter, j, ls
+         integer, parameter :: max_iters = 10
          real(dp), parameter :: h = 1d-6
          real(dp) :: x(2), dx(2), trial(2), residual(2), perturbed(2), jac(2,2), det, step
          real(dp) :: e0, r_outer, r_inner, r_mid, rho(2), energy(2), pressure(2), lnT(2)
@@ -2191,8 +2212,9 @@
          x = [f, (s% energy(i) - e0)/e0]
          call evaluate(x, residual, valid)
          if (.not. valid) return
-         do iter = 1, 10
+         do iter = 0, max_iters
             if (maxval(abs(residual)) < 2d-11) exit
+            if (iter == max_iters) return
             do j = 1, 2
                trial = x
                trial(j) = x(j) + h
@@ -2217,7 +2239,6 @@
             x = trial
             residual = perturbed  ! reuse both EOS states from the accepted trial
          end do
-         if (iter > 10) return
          if (any(pressure < p_min - 1d-10*p0 .or. pressure > p_max + 1d-10*p0)) return
          if (any(lnT < lnT_min - 1d-10 .or. lnT > lnT_max + 1d-10)) return
          if (any(energy < e_min - 1d-10*e0 .or. energy > e_max + 1d-10*e0)) return
@@ -2582,22 +2603,6 @@
       end function total_KE
 
 
-      real(dp) function total_PE(s)
-         type (star_info), pointer :: s
-         integer :: k
-         real(dp) :: rL, rR, rC, mC
-         total_PE = 0d0
-         rR = s% R_center
-         do k = s% nz,1,-1
-            rL = rR
-            rR = s% r(k)
-            rC = 0.5d0*(rL + rR)
-            mC = s% m(k) - 0.5d0*s% dm(k)
-            total_PE = total_PE - s% cgrav(k)*mC*s% dm(k)/rC
-         end do
-      end function total_PE
-
-
       real(dp) function total_IE(s)
          type (star_info), pointer :: s
          integer :: k
@@ -2621,7 +2626,7 @@
 
          KE = total_KE(s)
          IE = total_IE(s)
-         PE = total_PE(s)
+         PE = get_star_PE(s)
          Etot = KE + IE + PE
          write(*,1) 'Etot, KE, IE, PE ' // trim(str), Etot, KE, IE, PE
       end subroutine report_energies
