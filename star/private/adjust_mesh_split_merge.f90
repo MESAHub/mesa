@@ -723,22 +723,33 @@
       end subroutine revise_star_radius
 
 
+      real(dp) function face_specific_PE(s, k) result(PE)
+         ! Specific gravitational potential energy at face k (erg/g).
+         type (star_info), pointer :: s
+         integer, intent(in) :: k
+
+         if (k == s% nz+1) then
+            PE = 0d0
+            if (s% R_center > 0d0) PE = -s% cgrav(s% nz)*s% M_center/s% R_center
+         else
+            ! Splits and merges update m before m_grav is recomputed.
+            PE = -s% cgrav(k)*s% m(k)/s% r(k)
+         end if
+      end function face_specific_PE
+
+
       real(dp) function get_star_PE(s) result(totPE)
          type (star_info), pointer :: s
          integer :: k
-         real(dp) :: PE, rL, rC, dm, mC
+         real(dp) :: PE_inner, PE_outer
+
+         ! Average the face potentials as in cell_specific_PE.
          totPE = 0d0
+         PE_outer = face_specific_PE(s, 1)
          do k=1,s% nz
-            if (k == s% nz) then
-               rL = s% R_center
-            else
-               rL = s% r(k+1)
-            end if
-            rC = 0.5d0*(rL + s% r(k))
-            dm = s% dm(k)
-            mC = s% m(k) - 0.5d0*dm
-            PE = -s% cgrav(k)*mC*dm/rC
-            totPE = totPE + PE
+            PE_inner = face_specific_PE(s, k+1)
+            totPE = totPE + 0.5d0*s% dm(k)*(PE_outer + PE_inner)
+            PE_outer = PE_inner
          end do
       end function get_star_PE
 
@@ -747,7 +758,7 @@
          type (star_info), pointer :: s
          integer, intent(in) :: k
          real(dp), intent(out) :: Etot, KE, PE, IE, Etrb
-         real(dp) :: dm, mC, v0, v1, rL, rC
+         real(dp) :: dm, v0, v1
          include 'formats'
          dm = s% dm(k)
          if (s% u_flag) then
@@ -769,18 +780,7 @@
          else
             Etrb = 0d0
          end if
-         if (s% cgrav(k) == 0) then
-            PE = 0
-         else
-            if (k == s% nz) then
-               rL = s% R_center
-            else
-               rL = s% r(k+1)
-            end if
-            rC = 0.5d0*(rL + s% r(k))
-            mC = s% m(k) - 0.5d0*dm
-            PE = -s% cgrav(k)*mC*dm/rC
-         end if
+         PE = 0.5d0*dm*(face_specific_PE(s, k) + face_specific_PE(s, k+1))
          Etot = IE + KE + PE
          if (is_bad(Etot + IE + KE + PE) .or. &
              IE <= 0 .or. KE < 0) then
@@ -1448,22 +1448,6 @@
       end function total_KE
 
 
-      real(dp) function total_PE(s)
-         type (star_info), pointer :: s
-         integer :: k
-         real(dp) :: rL, rR, rC, mC
-         total_PE = 0d0
-         rR = s% R_center
-         do k = s% nz,1,-1
-            rL = rR
-            rR = s% r(k)
-            rC = 0.5d0*(rL + rR)
-            mC = s% m(k) - 0.5d0*s% dm(k)
-            total_PE = total_PE - s% cgrav(k)*mC*s% dm(k)/rC
-         end do
-      end function total_PE
-
-
       real(dp) function total_IE(s)
          type (star_info), pointer :: s
          integer :: k
@@ -1487,7 +1471,7 @@
 
          KE = total_KE(s)
          IE = total_IE(s)
-         PE = total_PE(s)
+         PE = get_star_PE(s)
          Etot = KE + IE + PE
          write(*,1) 'Etot, KE, IE, PE ' // trim(str), Etot, KE, IE, PE
       end subroutine report_energies
