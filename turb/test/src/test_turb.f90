@@ -671,6 +671,17 @@ contains
       A0 = 2d0
       Af = eval_Af(10d0, A0, xi0, xi1, xi2)
       if (abs(Af%val - 7d0/6d0) > 1d-14) stop 1
+
+      ! For J2 = 1, A reaches zero at 2*ln(3/2). Check both sides of the pole at 2*ln(3).
+      xi1 = 3d0
+      xi2 = -2d0
+      A0 = 0.25d0
+      A0%d1Array(1) = 1d0
+      Af = eval_Af(1d0, A0, xi0, xi1, xi2)
+      if (Af%val /= 0d0 .or. Af%d1Array(1) /= 0d0) stop 1
+      Af = eval_Af(3d0, A0, xi0, xi1, xi2)
+      if (Af%val /= 0d0 .or. Af%d1Array(1) /= 0d0) stop 1
+
       xi0 = 1d0
       xi1 = 0d0
       xi2 = 0d0

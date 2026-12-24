@@ -781,10 +781,12 @@ contains
          J = sqrt(abs(J2))  ! Only compute once we know J2 is not 0
          Jt4 = 0.25d0 * dt * J
          num = safe_tanh(Jt4) * (2d0 * xi0 + A0 * xi1) + A0 * J
-         den = safe_tanh(Jt4) * (xi1 + 2d0 * A0 * xi2) - J
-         Af = num / den
-         if (Af < 0d0) then
-            Af = -Af
+         ! Check the numerator since the continuation can have a pole after A reaches zero.
+         if (num <= 0d0) then
+            Af = 0d0
+         else
+            den = J - safe_tanh(Jt4) * (xi1 + 2d0 * A0 * xi2)
+            Af = num/den
          end if
       else if (J2 < 0d0) then  ! Trigonometric branch
          J = sqrt(abs(J2))  ! Only compute once we know J2 is not 0
