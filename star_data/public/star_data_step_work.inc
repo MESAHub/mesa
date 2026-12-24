@@ -376,6 +376,7 @@
          real(dp), pointer :: mlt_D(:) ! mlt diffusion coeff. (cm^2/sec)
          real(dp), pointer :: mlt_Gamma(:) ! local mlt convection efficiency.
          real(dp), pointer :: mlt_gradT(:) ! prior to adjustments
+         real(dp), pointer :: mlt_vc_eff(:) ! convective velocity for heat transport (cm/s)
          real(dp), pointer :: mlt_cdc(:)
          real(dp), pointer :: L_conv(:)
 

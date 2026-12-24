@@ -430,7 +430,8 @@
       integer, parameter :: p_log_mlt_vc = p_log_mlt_Gamma + 1
       integer, parameter :: p_conv_vel_div_mlt_vc = p_log_mlt_vc + 1
       integer, parameter :: p_mlt_vc = p_conv_vel_div_mlt_vc + 1
-      integer, parameter :: p_mlt_D = p_mlt_vc + 1
+      integer, parameter :: p_mlt_vc_eff = p_mlt_vc + 1
+      integer, parameter :: p_mlt_D = p_mlt_vc_eff + 1
       integer, parameter :: p_mlt_gradT = p_mlt_D + 1
       integer, parameter :: p_mlt_log_abs_Y = p_mlt_gradT + 1
       integer, parameter :: p_tdc_num_iters = p_mlt_log_abs_Y + 1
@@ -1155,6 +1156,7 @@
          profile_column_name(p_log_mlt_vc) = 'log_mlt_vc'
          profile_column_name(p_conv_vel_div_mlt_vc) = 'conv_vel_div_mlt_vc'
          profile_column_name(p_mlt_vc) = 'mlt_vc'
+         profile_column_name(p_mlt_vc_eff) = 'mlt_vc_eff'
          profile_column_name(p_mlt_D) = 'mlt_D'
          profile_column_name(p_mlt_gradT) = 'mlt_gradT'
          profile_column_name(p_mlt_Y_face) = 'mlt_Y_face'

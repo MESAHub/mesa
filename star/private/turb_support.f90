@@ -254,7 +254,7 @@ contains
             r, L, T, P, opacity, rho, dV, chiRho, chiT, Cp, gradr, grada, scale_height, &
             iso, XH1, cgrav, m, gradL_composition_term, mixing_length_alpha, &
             s% alpha_semiconvection, s% thermohaline_coeff, &
-            mixing_type, gradT, Y_face, conv_vel, D, Gamma, energy, ierr, mixing_length)
+            mixing_type, gradT, Y_face, conv_vel, D, Gamma, energy, ierr, mixing_length, s% mlt_vc_eff(k))
       end if
       if (ierr /= 0) return
 
@@ -264,6 +264,7 @@ contains
       else
          mlt_vc = 0d0
       end if
+      if (s% use_other_mlt_results) s% mlt_vc_eff(k) = mlt_vc%val
 
    end subroutine do1_mlt_eval
 
@@ -272,7 +273,8 @@ contains
          r, L, T, P, opacity, rho, dV, chiRho, chiT, Cp, gradr, grada, scale_height, &
          iso, XH1, cgrav, m, gradL_composition_term, mixing_length_alpha, &
          alpha_semiconvection, thermohaline_coeff, &
-         mixing_type, gradT, Y_face, conv_vel, D, Gamma, energy, ierr, mixing_length)
+         mixing_type, gradT, Y_face, conv_vel, D, Gamma, energy, ierr, mixing_length, mlt_vc_eff)
+      use const_def, only: convective_mixing
       use star_utils
       use tdc_hydro, only: compute_tdc_Eq_div_w_face
       type (star_info), pointer :: s
@@ -288,21 +290,24 @@ contains
       type(auto_diff_real_star_order1), intent(out) :: gradT, Y_face, conv_vel, D, Gamma
       integer, intent(out) :: ierr
       type(auto_diff_real_star_order1), intent(out), optional :: mixing_length
+      real(dp), intent(out), optional :: mlt_vc_eff
 
       type(auto_diff_real_star_order1) :: &
          Pr, Pg, grav, Hp_for_mlt, Lambda, legacy_Lambda, mixing_length_alpha_ad, gradL, tdc_gradL, beta, &
-         gradT_structure
+         gradT_structure, vc_eff
       real(dp) :: conv_vel_start, scale, max_conv_vel, Y_face_guess, Y_structure
 
       ! these are used by use_superad_reduction
       real(dp) :: Gamma_limit, eddington_scale, density_inversion_scale, diff_grads_limit, reduction_limit, lambda_limit
       real(dp) :: turnover_fraction, eta_past
       type(auto_diff_real_star_order1) :: eta_inst, Lrad_div_Ledd, Gamma_inv_threshold, Gamma_factor, alfa0, &
-         diff_grads_factor, Gamma_term, exp_limit, gradr_scaled, Eq_div_w, check_Eq, mlt_Pturb, Ptot
+         diff_grads_factor, Gamma_term, exp_limit, gradr_scaled, Eq_div_w, mlt_Pturb, Ptot
       logical :: test_partials, using_TDC, have_Y_face_guess, hold_superad_reduction_factor, use_turnover_limit
-      logical :: have_structure_constraint
+      logical :: have_structure_constraint, use_time_averaged_convective_flux
       logical, parameter :: report = .false.
       include 'formats'
+
+      ierr = 0
 
       ! check if this particular k can be done with TDC
       using_TDC = .false.
@@ -315,8 +320,8 @@ contains
       Eq_div_w = 0d0
       if ((s% v_flag .or. s% u_flag) .and. k > 0 ) then ! only include Eq_div_w if v_flag or u_flag is true.
          if (using_TDC .and. s% TDC_alpha_M > 0) then
-             check_Eq = compute_tdc_Eq_div_w_face(s, k, ierr)
-             Eq_div_w = check_Eq
+            Eq_div_w = compute_tdc_Eq_div_w_face(s, k, ierr)
+            if (ierr /= 0) return
          end if
       end if
 
@@ -385,6 +390,8 @@ contains
 
       ! Initialize with no mixing
       mixing_type = no_mixing
+      vc_eff = 0d0
+      if (present(mlt_vc_eff)) mlt_vc_eff = 0d0
       gradT = gradr
       Y_face = gradT - tdc_gradL
       conv_vel = 0d0
@@ -419,7 +426,6 @@ contains
 
       !test_partials = (k == s% solver_test_partials_k)
       test_partials = .false.
-      ierr = 0
       if (k > 0) then
          s% tdc_num_iters(k) = 0
       end if
@@ -434,6 +440,8 @@ contains
          s% dvc_dt_TDC(k) = 0d0
       end if
       if (using_TDC) then
+         use_time_averaged_convective_flux = s% TDC_use_time_averaged_convective_flux .and. &
+            .not. (s% RSP_flag .or. s% RSP2_flag)
          if (report) write(*,3) 'call set_TDC', k, s% solver_iter
          if (s% okay_to_set_mlt_vc) then
             conv_vel_start = get_mlt_vc_start(s,k)
@@ -472,7 +480,7 @@ contains
             Hp_for_mlt, tdc_gradL, grada, conv_vel, D, Y_face, gradT, s%tdc_num_iters(k), max_conv_vel, &
             Eq_div_w, grav, &
             s% include_mlt_corr_to_TDC, s% TDC_alpha_C, s% TDC_alpha_S, s% use_TDC_enthalpy_flux_limiter, energy, &
-            Y_face_guess, ierr, Y_structure, have_structure_constraint)
+            Y_face_guess, ierr, Y_structure, have_structure_constraint, use_time_averaged_convective_flux, vc_eff)
          s% dvc_dt_TDC(k) = (conv_vel%val - conv_vel_start) / s%dt
 
             if (ierr /= 0) then
@@ -495,7 +503,7 @@ contains
                   Hp_for_mlt, tdc_gradL, grada, conv_vel, D, Y_face, gradT, s%tdc_num_iters(k), max_conv_vel, &
                   Eq_div_w, grav, &
                   s% include_mlt_corr_to_TDC, s% TDC_alpha_C, s% TDC_alpha_S, s% use_TDC_enthalpy_flux_limiter, energy, &
-                  Y_face_guess, ierr, Y_structure, have_structure_constraint)
+                  Y_face_guess, ierr, Y_structure, have_structure_constraint, use_time_averaged_convective_flux, vc_eff)
                s% dvc_dt_TDC(k) = (conv_vel%val - conv_vel_start) / s%dt
                if (ierr /= 0) then
                   if (s% report_ierr) write(*,*) 'ierr from set_TDC when using superad_reduction'
@@ -538,7 +546,7 @@ contains
       end if
 
       ! If we're not convecting, try thermohaline and semiconvection.
-      if (mixing_type == no_mixing) then
+      if (mixing_type == no_mixing .and. vc_eff == 0d0) then
          if (gradL_composition_term < 0) then
             if (report) write(*,3) 'call set_thermohaline', k, s% solver_iter
             if (present(mixing_length)) mixing_length = legacy_Lambda
@@ -550,7 +558,7 @@ contains
                if (s% report_ierr) write(*,*) 'ierr from set_thermohaline'
                return
             end if
-         else if (gradr > grada) then
+         else if (gradr > grada .and. gradr < gradL .and. alpha_semiconvection > 0d0) then
             if (report) write(*,3) 'call set_semiconvection', k, s% solver_iter
             if (present(mixing_length)) mixing_length = legacy_Lambda
             call set_semiconvection(L, legacy_Lambda, m, T, Ptot, Pr, beta, opacity, rho, alpha_semiconvection, &
@@ -567,7 +575,8 @@ contains
       ! If there's too-little mixing to bother, or we hit a bad value, fall back on no mixing.
       if (D%val < s% remove_small_D_limit .or. is_bad(D%val)) then
          if (report) write(*,2) 'D < s% remove_small_D_limit', k, D%val, s% remove_small_D_limit
-         call set_no_mixing()
+         ! If convection stopped during the step, D is already zero. Keep the heat flux.
+         if (D%val /= 0d0 .or. vc_eff == 0d0) call set_no_mixing()
       end if
 
       ! Prevent convection near center of model for MLT or TDC pulsations
@@ -578,6 +587,8 @@ contains
          call set_no_mixing()
       end if
 
+      if (.not. using_TDC .and. mixing_type == convective_mixing) vc_eff = conv_vel
+      if (present(mlt_vc_eff)) mlt_vc_eff = vc_eff%val
 
       contains
 
@@ -585,6 +596,7 @@ contains
          mixing_type = no_mixing
          gradT = gradr
          Y_face = gradT - tdc_gradL
+         vc_eff = 0d0
          conv_vel = 0d0
          D = 0d0
          Gamma = 0d0

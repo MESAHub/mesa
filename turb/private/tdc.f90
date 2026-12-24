@@ -50,8 +50,9 @@ contains
    !! @param Y_face_guess Candidate superadiabaticity for the local solve. Non-positive values disable seeding.
    !! @param Y_structure Superadiabaticity required by the stellar temperature equation, if available.
    !! @param have_structure_constraint False disables structural root selection. Defaults to present(Y_structure).
+   !! @param mlt_vc_eff Convective velocity in the luminosity equation (cm/s).
    subroutine get_TDC_solution(info, scale, Zlb, Zub, conv_vel, Y_face, tdc_num_iters, Y_face_guess, &
-         ierr, Y_structure, have_structure_constraint)
+         ierr, Y_structure, have_structure_constraint, mlt_vc_eff)
       type(tdc_info), intent(in) :: info
       real(dp), intent(in) :: scale
       type(auto_diff_real_tdc), intent(in) :: Zlb, Zub
@@ -60,9 +61,10 @@ contains
       real(dp), intent(in) :: Y_face_guess
       real(dp), intent(in), optional :: Y_structure
       logical, intent(in), optional :: have_structure_constraint
+      type(auto_diff_real_star_order1), intent(out), optional :: mlt_vc_eff
 
       logical :: Y_is_positive, use_radY
-      type(auto_diff_real_tdc) :: Af, Af0, Af_structure, Y, Y0, Y1, Z0, Z1, radY
+      type(auto_diff_real_tdc) :: Af, A_flux, Af_structure, Y, Y0, Y1, Z0, Z1, radY
       type(auto_diff_real_tdc) :: first_Zlb, first_Zub, next_Zlb, next_Zub
       type(auto_diff_real_tdc) :: Q, Q0
       logical :: has_root, prefer_radiative_root, use_structure_constraint
@@ -85,13 +87,8 @@ contains
       !
       ! If Q(Y=0) is negative then the luminosity can be carried by radiation alone, so we'll
       ! necessarily have Y < 0.
-      Y = 0d0
-      call compute_Q(info, Y, Q0, Af0)
-      if (Q0 > 0d0) then
-         Y_is_positive = .true.
-      else
-         Y_is_positive = .false.
-      end if
+      Q0 = info%L - info%L0*info%gradL
+      Y_is_positive = Q0 > 0d0
 
       if (info%report) then
          open(unit=4,file='out.data')
@@ -107,7 +104,9 @@ contains
       ! Start down the chain of logic...
       if (Q0 == 0d0) then
          ! Retain the flux response at Y = 0, including shear-driven turbulence.
-         Y = Q0/(info%L0 + info%c0*Af0)
+         Y = 0d0
+         call compute_Q(info, Y, Q, Af, A_flux)
+         Y = Q0/(info%L0 + info%c0*A_flux)
       else if (Y_is_positive) then
          ! If Y > 0 then Q(Y) is monotone and we can jump straight to the search.
          call bracket_plus_Newton_search(info, scale, Y_is_positive, Zlb, Zub, Y_face, Af, tdc_num_iters, &
@@ -115,6 +114,21 @@ contains
          if (ierr /= 0) return
          Y = convert(Y_face)
          if (info%report) write(*,*) 'Y is positive, Y=',Y_face%val
+      else if (info%use_time_averaged_convective_flux) then
+         ! At negative Y the final speed can vanish while the mean is still positive.
+         radY = Q0/info%L0
+         first_Zlb = Zlb
+         first_Zub = Zub
+         call averaged_flux_bracket(info, radY, Y_structure, use_structure_constraint, &
+            first_Zlb, first_Zub, use_radY)
+         if (use_radY) then
+            Y = radY
+         else
+            call bracket_plus_Newton_search(info, scale, Y_is_positive, first_Zlb, first_Zub, Y_face, Af, tdc_num_iters, &
+               0d0, ierr)
+            if (ierr /= 0) return
+            Y = convert(Y_face)
+         end if
       else
          if (info%report) write(*,*) 'Y is negative.'
          ! If Y < 0 then Q(Y) is not guaranteed to be monotone, so we have to be more careful.
@@ -251,11 +265,106 @@ contains
       if (ierr /= 0) return
 
       ! Process Y into the various outputs.
-      call compute_Q(info, Y, Q, Af)
+      ! Differentiate the averaged luminosity equation at fixed Y. This
+      ! also gives the response when bisection landed exactly on the root.
+      if (info%use_time_averaged_convective_flux) then
+         Y%d1Array = 0d0
+         Y%d1val1 = 1d0
+      end if
+      call compute_Q(info, Y, Q, Af, A_flux)
+      if (info%use_time_averaged_convective_flux) then
+         if (is_bad(Q%d1val1) .or. Q%d1val1 == 0d0) then
+            ierr = 1
+            return
+         end if
+         Y%d1Array = -Q%d1Array/Q%d1val1
+         Af%d1Array = Af%d1Array + Af%d1val1*Y%d1Array
+         A_flux%d1Array = A_flux%d1Array + A_flux%d1val1*Y%d1Array
+      end if
       Y_face = unconvert(Y)
       conv_vel = sqrt_2_div_3*unconvert(Af)
+      if (present(mlt_vc_eff)) mlt_vc_eff = sqrt_2_div_3*unconvert(A_flux)
 
    end subroutine get_TDC_solution
+
+
+   subroutine averaged_flux_bracket(info, radY, Y_structure, use_structure_constraint, Zlb, Zub, use_radY)
+      type(tdc_info), intent(in) :: info
+      type(auto_diff_real_tdc), intent(in) :: radY
+      real(dp), intent(in), optional :: Y_structure
+      logical, intent(in) :: use_structure_constraint
+      type(auto_diff_real_tdc), intent(inout) :: Zlb, Zub
+      logical, intent(out) :: use_radY
+      type(auto_diff_real_tdc) :: Y, Q, Af, A_flux
+      real(dp) :: lo, hi, z
+      integer :: target, branch, iter
+      logical :: have_lo, have_hi, move_lo
+
+      ! With buoyancy and damping alone, -Y*mean(A) increases with -Y.
+      use_radY = info%A0 == 0d0 .and. info%Eq_div_w <= 0d0
+      if (use_radY .or. (info%Eq_div_w <= 0d0 .and. info%TDC_alpha_Pt*info%dV >= 0d0)) return
+
+      ! All roots have radY <= Y < 0. If turbulence survives at radY,
+      ! Q is concave in -Y throughout this interval and has one root.
+      call compute_Q(info, radY, Q, Af, A_flux)
+      if (Af > 0d0 .or. A_flux >= info%max_flux_amplitude) return
+      use_radY = A_flux == 0d0
+      target = 1
+      if (use_structure_constraint) then
+         if (.not. is_bad(Y_structure) .and. Y_structure < 0d0) then
+            Y = Y_structure
+            Y%d1val1 = Y%val
+            call compute_Q(info, Y, Q, Af, A_flux)
+            use_radY = use_radY .and. A_flux == 0d0
+            target = flux_branch()
+         end if
+      end if
+      if (use_radY) return
+
+      ! In order of increasing Z = ln(-Y), Q can rise, fall, then rise
+      ! again. Isolate the branch selected by the temperature equation.
+      ! If it has no root, the full interval contains just one root.
+      lo = Zlb%val
+      hi = Zub%val
+      have_lo = target == 1
+      have_hi = target == 3
+      do iter = 1, 60
+         z = 0.5d0*(lo + hi)
+         if (z == lo .or. z == hi) return
+         Y = -exp(z)
+         Y%d1val1 = Y%val
+         call compute_Q(info, Y, Q, Af, A_flux)
+         branch = flux_branch()
+         move_lo = branch < target
+         if (branch == target) move_lo = merge(Q > 0d0, Q < 0d0, target == 2)
+         if (move_lo) then
+            lo = z
+            have_lo = branch == target
+         else
+            hi = z
+            have_hi = branch == target
+         end if
+         if (have_lo .and. have_hi) then
+            Zlb = lo
+            Zub = hi
+            return
+         end if
+      end do
+
+      contains
+
+      integer function flux_branch()
+         ! The slope can decrease until both extinction and release of
+         ! the speed cap. Thereafter (-Y)**2*dQ/d(-Y) increases.
+         if (Q%d1val1 < 0d0) then
+            flux_branch = 2
+         else if (Af > 0d0 .or. A_flux >= info%max_flux_amplitude) then
+            flux_branch = 1
+         else
+            flux_branch = 3
+         end if
+      end function flux_branch
+   end subroutine averaged_flux_bracket
 
    !> Performs a bracket search for the solution to Q=0 over
    !! a domain in which Q is guaranteed to be monotone. Then

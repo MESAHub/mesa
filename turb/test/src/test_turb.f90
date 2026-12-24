@@ -4,7 +4,7 @@ program test_turb
    use auto_diff
    use const_def, only: dp, pi, rsun, lsun, msun, kerg, mp, boltz_sigma, standard_cgrav, sqrt_2_div_3
    use turb
-   use const_def, only: crad, clight
+   use const_def, only: crad, clight, no_mixing
    use utils_lib, only: mesa_error
 
    implicit none
@@ -181,7 +181,8 @@ contains
       type(auto_diff_real_star_order1) :: &
          mixing_length_alpha, Lambda, r, T, P, opacity, rho, dV, chiRho, chiT, Cp, gradr, grada, &
          scale_height, gradL, grav, gradT, Y_face, conv_vel, D, Eq_div_w, energy
-      real(dp) :: cgrav, m, conv_vel_start, L0, c0, expected_Y, dt
+      type(auto_diff_real_star_order1) :: mlt_vc_eff
+      real(dp) :: cgrav, m, conv_vel_start, L0, c0, expected_Y, dt, drive, expected_vc_eff
       integer :: j, mixing_type, ierr, tdc_num_iters
 
       cgrav = standard_cgrav
@@ -217,8 +218,11 @@ contains
             conv_vel_start, mixing_length_alpha, Lambda, 1d0, 0d0, 0d0, dt, cgrav, m, .false., &
             mixing_type, L0, chiT, chiRho, gradr, r, P, T, rho, dV, Cp, opacity, &
             scale_height, gradL, grada, conv_vel, D, Y_face, gradT, tdc_num_iters, 1d99, &
-            Eq_div_w, grav, .false., 1d0, 1d0, .false., energy, 0d0, ierr, gradr%val - gradL%val)
+            Eq_div_w, grav, .false., 1d0, 1d0, .false., energy, 0d0, ierr, gradr%val - gradL%val, &
+            mlt_vc_eff=mlt_vc_eff)
          if (ierr /= 0) call mesa_error(__FILE__, __LINE__, 'TDC stable-face solve failed')
+         if (mlt_vc_eff%val /= conv_vel%val .or. any(mlt_vc_eff%d1Array /= conv_vel%d1Array)) &
+            call mesa_error(__FILE__, __LINE__, 'Instantaneous TDC velocity mismatch')
          if (j == 1) then
             if (abs(conv_vel%val/conv_vel_start - 1d0) > 1d-10 .or. &
                   abs(Y_face%val/expected_Y - 1d0) > 1d-7) &
@@ -230,6 +234,35 @@ contains
                call mesa_error(__FILE__, __LINE__, 'TDC did not select the valid radiative root')
          end if
       end do
+
+      ! With constant braking, Y*mean(A) = -A0**2/(dt*drive) after extinction.
+      ! The mean heat flux must survive the conversion to gradT at zero final speed.
+      dt = 1d9
+      drive = 0.5d0*sqrt_2_div_3*mixing_length_alpha%val*Cp%val*T%val*grada%val/scale_height%val
+      expected_Y = gradr%val - gradL%val + (c0/L0)*pow2(conv_vel_start/sqrt_2_div_3)/(dt*drive)
+      expected_vc_eff = -pow2(conv_vel_start)/(sqrt_2_div_3*dt*drive*expected_Y)
+      call set_TDC( &
+         conv_vel_start, mixing_length_alpha, Lambda, 0d0, 0d0, 0d0, dt, cgrav, m, .false., &
+         mixing_type, L0, chiT, chiRho, gradr, r, P, T, rho, dV, Cp, opacity, &
+         scale_height, gradL, grada, conv_vel, D, Y_face, gradT, tdc_num_iters, 1d99, &
+         Eq_div_w, grav, .false., 1d0, 1d0, .false., energy, 0d0, ierr, &
+         use_time_averaged_convective_flux=.true., mlt_vc_eff=mlt_vc_eff)
+      if (ierr /= 0 .or. conv_vel%val /= 0d0 .or. D%val /= 0d0 .or. &
+            abs(mlt_vc_eff%val/expected_vc_eff - 1d0) > 1d-6 .or. &
+            abs(Y_face%val - expected_Y) > 1d-8 .or. mixing_type /= no_mixing .or. &
+            abs(gradT%val - gradL%val - expected_Y) > 1d-8 .or. abs(gradT%d1Array(1) - 1d0) > 1d-6) &
+         call mesa_error(__FILE__, __LINE__, 'TDC lost the convective flux at zero final speed')
+
+      ! Turning off heat transport leaves the endpoint velocity and mixing active.
+      call set_TDC( &
+         conv_vel_start, mixing_length_alpha, Lambda, 0d0, 0d0, 0d0, 1d-20, cgrav, m, .false., &
+         mixing_type, L0, chiT, chiRho, gradr, r, P, T, rho, dV, Cp, opacity, &
+         scale_height, gradL, grada, conv_vel, D, Y_face, gradT, tdc_num_iters, 1d99, &
+         Eq_div_w, grav, .false., 0d0, 1d0, .false., energy, 0d0, ierr, &
+         use_time_averaged_convective_flux=.true., mlt_vc_eff=mlt_vc_eff)
+      if (ierr /= 0 .or. conv_vel%val <= 0d0 .or. D%val <= 0d0 .or. mlt_vc_eff%val /= 0d0 .or. &
+            any(mlt_vc_eff%d1Array /= 0d0) .or. abs(gradT%val - gradr%val) > 1d-12) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect TDC velocity for TDC_alpha_C = 0')
    end subroutine check_TDC_radiative_root
 
    subroutine check_TDC_structure_guard()
@@ -422,13 +455,16 @@ contains
    end subroutine check_TDC
 
    subroutine check_TDC_zero_start()
+      use const_def, only: ln2
       use tdc, only: get_TDC_solution
       use tdc_support, only: tdc_info, compute_Q, convert
       type(tdc_info) :: info
       type(auto_diff_real_tdc) :: Zlb, Zub, Y, Q, Af
       type(auto_diff_real_star_order1) :: conv_vel, Y_face, shear_Y, shear_v
-      real(dp) :: expected_Y, expected_Af
-      integer :: j, ierr, tdc_num_iters
+      real(dp), parameter :: shear_x(3) = [3d0 - sqrt(0.6d0), 3d0 + sqrt(0.6d0), 4.2d0]
+      real(dp), parameter :: compression_x(3) = [0.8371993779332654d0, 1.6325775370269215d0, 3.9068799124264446d0]
+      real(dp) :: expected_Y, expected_Af, x, t, mean_A, dmean_dx, dY_dL
+      integer :: i, j, ierr, tdc_num_iters
 
       info%report = .false.
       info%include_mlt_corr_to_TDC = .false.
@@ -507,7 +543,118 @@ contains
             end if
          end if
       end do
+
+      ! For dt = 1, A = max(0, A0 + Y*t/2). Only the heat flux uses the mean.
+      info%use_time_averaged_convective_flux = .true.
+      info%Eq_div_w = 0d0
+      info%A0 = 1d0
+      call check_TDC_averaged_root(info, Zlb, Zub, -5d0, -4d0, 0d0, 1d0)
+      call check_TDC_averaged_root(info, Zlb, Zub, -1.75d0, -1d0, 0.5d0, 2d0/3d0)
+      call check_TDC_averaged_root(info, Zlb, Zub, 0d0, 0d0, 1d0, 0.5d0)
+      info%A0 = 0d0
+      call check_TDC_averaged_root(info, Zlb, Zub, 3d0, 2d0, 1d0, 0.5d0)
+
+      ! With Gamma = 1 and Y = 4 the limiter saturates. Radiative damping
+      ! gives A' = sqrt(2/3)/2 - ln(2)*A, independent of Y near this root.
+      info%include_mlt_corr_to_TDC = .true.
+      info%Gamma = 1d0
+      info%use_TDC_enthalpy_flux_limiter = .true.
+      info%TDC_alpha_R = sqrt(ln2/(24d0*boltz_sigma))
+      expected_Af = sqrt_2_div_3/(4d0*ln2)
+      mean_A = expected_Af*(2d0 - 1d0/ln2)
+      call check_TDC_averaged_root(info, Zlb, Zub, 4d0 + 2d0*mean_A, 4d0, expected_Af, 1d0/(1d0 + mean_A/2d0))
+      info%include_mlt_corr_to_TDC = .false.
+      info%use_TDC_enthalpy_flux_limiter = .false.
+      info%TDC_alpha_R = 0d0
+
+      ! At Y = 0, A = max(0, 1 - 2*t). The flux vanishes but its derivative uses mean(A) = 1/4.
+      info%A0 = 1d0
+      info%Eq_div_w = -4d0
+      call check_TDC_averaged_root(info, Zlb, Zub, 0d0, 0d0, 0d0, 0.8d0)
+
+      ! At Y = -2, A = tan(pi/4 - t) until extinction, giving mean(A) = ln(2)/2.
+      info%Eq_div_w = 0d0
+      info%TDC_alpha_D = 0.75d0/sqrt_2_div_3
+      call check_TDC_averaged_root(info, Zlb, Zub, -2d0 - ln2, -2d0, 0d0, 1d0/(0.75d0 + ln2/2d0))
+
+      ! With shear and x = -Y, -L = x*(1 + max(0, 4-x)/2). Both active roots
+      ! and the radiative root must be accessible from the temperature equation.
+      info%TDC_alpha_D = 0d0
+      info%dt = 2d0
+      info%A0 = 0d0
+      info%Eq_div_w = 4d0
+      info%Eq_div_w%d1Array(2) = 1d0
+      do j = 1, size(shear_x)
+         x = shear_x(j)
+         expected_Af = max(0d0, 4d0 - x)
+         dY_dL = 1d0
+         if (expected_Af > 0d0) dY_dL = 1d0/(3d0 - x)
+         call check_TDC_averaged_root(info, Zlb, Zub, -4.2d0, -x, expected_Af, dY_dL, -0.99d0*x)
+      end do
+
+      ! In units of the timestep, compression gives A' = ln(2)*A - x.
+      ! Solve x*(1 + 16*mean(A)) = 13. The two larger roots have Af = 0.
+      ! The cap moves the first root past extinction and leaves the other two unchanged.
+      info%Eq_div_w = 0d0
+      info%A0 = 1d0
+      info%TDC_alpha_Pt = 1d0
+      info%dV = -3d0*ln2
+      info%dV%d1Array(2) = 1d0
+      info%c0 = 16d0
+      do i = 1, 2
+         if (i == 2) info%max_flux_amplitude = 0.45d0
+         do j = 1, size(compression_x)
+            x = compression_x(j)
+            if (i == 2 .and. j == 1) x = 13d0/(1d0 + 16d0*info%max_flux_amplitude)
+            expected_Af = max(0d0, 2d0 - x/ln2)
+            if (expected_Af > 0d0) then
+               t = 1d0
+               dmean_dx = (1d0 - 1d0/ln2)/ln2
+            else
+               t = -log1p(-ln2/x)/ln2
+               dmean_dx = (t - 1d0/(x - ln2))/ln2
+            end if
+            mean_A = (expected_Af - 1d0 + x*t)/ln2
+            if (mean_A > info%max_flux_amplitude) then
+               mean_A = info%max_flux_amplitude
+               dmean_dx = 0d0
+            end if
+            dY_dL = 1d0/(1d0 + 16d0*(mean_A + x*dmean_dx))
+            call check_TDC_averaged_root(info, Zlb, Zub, -13d0, -x, expected_Af, dY_dL, -0.99d0*x)
+         end do
+      end do
    end subroutine check_TDC_zero_start
+
+
+   subroutine check_TDC_averaged_root(info, Zlb, Zub, L, expected_Y, expected_Af, dY_dL, Y_structure)
+      use tdc, only: get_TDC_solution
+      use tdc_support, only: tdc_info, compute_Q, convert
+      use utils_lib, only: is_bad
+      type(tdc_info), intent(inout) :: info
+      type(auto_diff_real_tdc), intent(in) :: Zlb, Zub
+      real(dp), intent(in) :: L, expected_Y, expected_Af, dY_dL
+      real(dp), intent(in), optional :: Y_structure
+      type(auto_diff_real_tdc) :: Q, Af, A_flux
+      type(auto_diff_real_star_order1) :: conv_vel, Y_face, mlt_vc_eff
+      integer :: ierr, tdc_num_iters
+
+      info%L = L
+      info%L%d1Array(1) = 1d0
+      call get_TDC_solution(info, 1d0, Zlb, Zub, conv_vel, Y_face, tdc_num_iters, 0d0, ierr, Y_structure, &
+         mlt_vc_eff=mlt_vc_eff)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__, 'Time-averaged TDC solve failed')
+      if (is_bad(Y_face%val) .or. is_bad(conv_vel%val) .or. &
+            abs(Y_face%val - expected_Y) > 1d-7 .or. abs(conv_vel%val/sqrt_2_div_3 - expected_Af) > 1d-7) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect time-averaged TDC root or final velocity')
+      call compute_Q(info, convert(Y_face), Q, Af, A_flux)
+      if (is_bad(mlt_vc_eff%val) .or. any(is_bad(mlt_vc_eff%d1Array)) .or. &
+            abs(mlt_vc_eff%val - sqrt_2_div_3*A_flux%val) > 1d-12 .or. &
+            maxval(abs(mlt_vc_eff%d1Array - sqrt_2_div_3*A_flux%d1Array)) > 1d-10) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect effective TDC velocity or partials')
+      if (is_bad(Q%val) .or. any(is_bad(Q%d1Array)) .or. abs(Q%val) > 1d-7 .or. maxval(abs(Q%d1Array)) > 1d-6 .or. &
+            abs(Y_face%d1Array(1) - dY_dL) > 1d-6) &
+         call mesa_error(__FILE__, __LINE__, 'Time-averaged TDC luminosity or partials failed')
+   end subroutine check_TDC_averaged_root
 
 
    subroutine check_TDC_degenerate()

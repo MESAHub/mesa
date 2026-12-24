@@ -115,12 +115,15 @@ module turb
    !! @param Y_face_guess Candidate superadiabaticity for the local solve. Non-positive values disable seeding.
    !! @param Y_structure Superadiabaticity required by the stellar temperature equation, if available.
    !! @param have_structure_constraint False disables structural root selection. Defaults to present(Y_structure).
+   !! @param use_time_averaged_convective_flux Use the mean turbulent speed in the luminosity equation.
+   !! @param mlt_vc_eff Convective velocity for heat transport (cm/s), zero when TDC_alpha_C is zero.
    subroutine set_TDC( &
             conv_vel_start, mixing_length_alpha, Lambda, TDC_alpha_D, TDC_alpha_R, TDC_alpha_Pt, dt, cgrav, m, report, &
             mixing_type, scale, chiT, chiRho, gradr, r, P, T, rho, dV, Cp, opacity, &
             scale_height, gradL, grada, conv_vel, D, Y_face, gradT, tdc_num_iters, &
             max_conv_vel, Eq_div_w, grav, include_mlt_corr_to_TDC, TDC_alpha_C, &
-            TDC_alpha_S, use_TDC_enthalpy_flux_limiter, energy, Y_face_guess, ierr, Y_structure, have_structure_constraint)
+            TDC_alpha_S, use_TDC_enthalpy_flux_limiter, energy, Y_face_guess, ierr, Y_structure, have_structure_constraint, &
+            use_time_averaged_convective_flux, mlt_vc_eff)
       use tdc
       use tdc_support
       real(dp), intent(in) :: conv_vel_start, TDC_alpha_D, TDC_alpha_R, TDC_alpha_Pt
@@ -131,11 +134,12 @@ module turb
       logical, intent(in) :: report, include_mlt_corr_to_TDC, use_TDC_enthalpy_flux_limiter
       real(dp), intent(in) :: Y_face_guess
       real(dp), intent(in), optional :: Y_structure
-      logical, intent(in), optional :: have_structure_constraint
+      logical, intent(in), optional :: have_structure_constraint, use_time_averaged_convective_flux
+      type(auto_diff_real_star_order1), intent(out), optional :: mlt_vc_eff
       type(auto_diff_real_star_order1),intent(out) :: conv_vel, Y_face, gradT, D
       integer, intent(out) :: tdc_num_iters, mixing_type, ierr
       type(tdc_info) :: info
-      type(auto_diff_real_star_order1) :: L, L0, Gamma, h
+      type(auto_diff_real_star_order1) :: L, L0, Gamma, vc_eff
       real(dp), parameter :: alpha_c = (1d0/2d0)*sqrt_2_div_3
       real(dp), parameter :: lower_bound_Z = -1d2
       real(dp), parameter :: upper_bound_Z = 1d2
@@ -189,17 +193,27 @@ module turb
       info%Eq_div_w = Eq_div_w
       info%TDC_alpha_C = TDC_alpha_C
       info%TDC_alpha_S = TDC_alpha_S
+      if (present(use_time_averaged_convective_flux)) then
+         info%use_time_averaged_convective_flux = use_time_averaged_convective_flux
+         if (use_time_averaged_convective_flux .and. max_conv_vel < huge(1d0)*sqrt_2_div_3) &
+            info%max_flux_amplitude = max_conv_vel/sqrt_2_div_3
+      end if
 
       ! Get solution
       Zub = upper_bound_Z
       Zlb = lower_bound_Z
       call get_TDC_solution(info, scale, Zlb, Zub, conv_vel, Y_face, tdc_num_iters, Y_face_guess, &
-         ierr, Y_structure, have_structure_constraint)
+         ierr, Y_structure, have_structure_constraint, vc_eff)
       if (ierr /= 0) return
 
       ! Cap conv_vel at max_conv_vel_div_csound*cs
-      if (conv_vel%val > max_conv_vel) then
+      if (info%use_time_averaged_convective_flux) then
+         ! The mean speed was limited in the luminosity equation.
+         if (conv_vel%val > max_conv_vel) conv_vel = max_conv_vel
+         if (vc_eff%val > max_conv_vel) vc_eff = max_conv_vel
+      else if (conv_vel%val > max_conv_vel) then
          conv_vel = max_conv_vel
+         vc_eff = conv_vel
          ! if max_conv_vel = csound,
          ! L = L0 * (gradL + Y) + c0 * Af * Y_env
          ! L = L0 * (gradL + Y) + c0 * sqrt_2_div_3 * csound * (Gamma / (1 + Gamma)) * Y
@@ -214,7 +228,7 @@ module turb
       end if
 
       ! Unpack output
-      if (conv_vel == 0d0) then
+      if (vc_eff == 0d0) then
          ! Avoid cancellation when a stabilizing composition gradient makes
          ! Y_face and gradL large compared with the radiative gradient.
          gradT = L/L0
@@ -222,6 +236,8 @@ module turb
       else
          gradT = Y_face + gradL
       end if
+      if (info%c0 == 0d0) vc_eff = 0d0
+      if (present(mlt_vc_eff)) mlt_vc_eff = vc_eff
       D = conv_vel*Lambda/3d0     ! diffusion coefficient [cm^2/sec]
       if (conv_vel > 0d0) then
          mixing_type = convective_mixing

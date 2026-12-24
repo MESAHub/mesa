@@ -64,6 +64,8 @@ public :: compute_Q
    !! @param Gamma Gamma is the MLT Gamma efficiency parameter, which we evaluate in steady state from MLT.
    type tdc_info
       logical :: report, include_mlt_corr_to_TDC, use_TDC_enthalpy_flux_limiter
+      logical :: use_time_averaged_convective_flux = .false.
+      real(dp) :: max_flux_amplitude = huge(1d0)
       real(dp) :: TDC_alpha_C, TDC_alpha_S, TDC_alpha_D, TDC_alpha_R, TDC_alpha_Pt, dt, e
       type(auto_diff_real_tdc) :: A0, c0, L, L0, gradL, grada
       type(auto_diff_real_star_order1) :: mixing_length_alpha, Lambda, T, rho, dV, Cp, kap, Hp, Gamma, Eq_div_w, P, h
@@ -159,6 +161,7 @@ contains
 
          call compute_Q(info, Y, Q, Af)
 
+         if (Q == 0d0) return
          if (Q > 0d0 .and. Q_ub > 0d0) then
             upper_bound_Z = Z
             Q_ub = Q
@@ -451,16 +454,20 @@ contains
    !!
    !! Q = (L - L0 * gradL) - (L0 + c0 * Af) * Y
    !!
+   !! With the MLT correction or time averaging the more general form is
+   !! Q = (L - L0 * gradL) - L0 * Y - c0 * A_flux * Y_env
+   !!
    !! @param info tdc_info type storing various quantities that are independent of Y.
    !! @param Y superadiabaticity
    !! @param Q The residual of the above equation (an output).
    !! @param Af The final convection speed (an output).
-   subroutine compute_Q(info, Y, Q, Af)
+   !! @param flux_amplitude Amplitude used in the convective luminosity.
+   subroutine compute_Q(info, Y, Q, Af, flux_amplitude)
       type(tdc_info), intent(in) :: info
       type(auto_diff_real_tdc), intent(in) :: Y
       type(auto_diff_real_tdc), intent(out) :: Q, Af
-      type(auto_diff_real_tdc) :: xi0, xi1, xi2, Y_env
-      real(dp), parameter :: x_ALFAS = (1.d0/2.d0)*sqrt_2_div_3
+      type(auto_diff_real_tdc), intent(out), optional :: flux_amplitude
+      type(auto_diff_real_tdc) :: xi0, xi1, xi2, Y_env, A_flux
 
       ! Y = grad-gradL
       ! Gamma=(grad-gradE)/(gradE-gradL)
@@ -479,12 +486,145 @@ contains
 
       ! Y_env sets the acceleration of blobs.
       call eval_xis(info, Y_env, xi0, xi1, xi2)
-      Af = eval_Af(info%dt, info%A0, xi0, xi1, xi2)
+      if (info%use_time_averaged_convective_flux) then
+         call eval_mean_amplitude(info%dt, info%A0, xi0, xi1, xi2, Af, A_flux)
+         if (A_flux > info%max_flux_amplitude) A_flux = info%max_flux_amplitude
+      else
+         Af = eval_Af(info%dt, info%A0, xi0, xi1, xi2)
+         A_flux = Af
+      end if
+      if (present(flux_amplitude)) flux_amplitude = A_flux
 
       ! Y_env sets the convective flux but not the radiative flux.
-      Q = (info%L - info%L0*info%gradL) - info%L0 * Y - info%c0*Af*Y_env
+      Q = (info%L - info%L0*info%gradL) - info%L0 * Y - info%c0*A_flux*Y_env
 
    end subroutine compute_Q
+
+
+   subroutine eval_mean_amplitude(dt, A0, xi0, xi1, xi2, Af, A_mean)
+      real(dp), intent(in) :: dt
+      type(auto_diff_real_tdc), intent(in) :: A0, xi0, xi1, xi2
+      type(auto_diff_real_tdc), intent(out) :: Af, A_mean
+      type(auto_diff_real_tdc) :: a, h, c, discriminant, root, t, p, x, denom, steady, decay, difference
+      type(auto_diff_real_tdc) :: integral, numer, prev, term, next, C_t, S_t
+      integer :: i
+      logical :: growing
+
+      ! In units of the timestep, A' = a + 2*h*A + c*A**2.
+      ! Shear contributes to a. Compression can make h positive.
+      if (xi0 <= 0d0 .and. A0 == 0d0) then
+         Af = 0d0
+         A_mean = 0d0
+         return
+      end if
+      a = (dt/2d0)*xi0
+      h = (dt/4d0)*xi1
+      c = (dt/2d0)*xi2
+      discriminant = pow2(h) - a*c
+
+      ! Stop at the first zero of A, but average over the full timestep.
+      t = 1d0
+      if (a < 0d0) then
+         p = -a - h*A0
+         if (p > 0d0 .and. abs(discriminant)*pow2(A0) < 1d-3*pow2(p)) then
+            x = discriminant*pow2(A0/p)
+            t = (A0/p)*(1d0 + x*(1d0/3d0 + x*(1d0/5d0 + x*(1d0/7d0 + x/9d0))))
+         else if (discriminant > 0d0) then
+            root = sqrt(discriminant)
+            denom = p - root*A0
+            if (h <= 0d0) denom = -a*(1d0 - c*A0/(root - h))
+            if (denom > 0d0) t = log1p(2d0*root*A0/denom)/(2d0*root)
+         else if (discriminant < 0d0) then
+            root = sqrt(-discriminant)
+            if (p > 0d0) then
+               t = atan(root*A0/p)/root
+            else
+               t = (pi/2d0 - atan(p/(root*A0)))/root
+            end if
+         end if
+         if (t >= 1d0) t = 1d0
+      end if
+
+      ! With u(0) = 1 and u' = -c*A*u, the integral is -log(u)/c.
+      ! Expand (1-u)/c for short steps, including c = 0 and repeated roots.
+      x = discriminant*pow2(t)
+      if (abs(x) <= 1d-2 .and. abs(h*t) <= 0.2d0) then
+         prev = A0*t
+         term = a*pow2(t)/2d0 + h*t*prev
+         integral = prev + term
+         numer = prev + 2d0*term
+         h = 2d0*h*t
+         a = -a*c*pow2(t)
+         do i = 3, 14
+            next = (h*term + (a/dble(i-1))*prev)/dble(i)
+            integral = integral + next
+            numer = numer + dble(i)*next
+            prev = term
+            term = next
+         end do
+         A_mean = integral*log1p_over_x(-c*integral)
+         Af = numer/(1d0 - c*integral)
+      else if (x > 1d-2) then
+         ! Factor out the growing exponential. Choose the equilibrium root
+         ! that remains finite as the quadratic damping goes to zero.
+         root = sqrt(discriminant)
+         decay = exp(-2d0*root*t)
+         growing = h > 0.5d0*root
+         if (growing) then
+            steady = -a/(root + h)
+         else
+            steady = a/(root - h)
+         end if
+         difference = (A0 - steady)*(1d0 - decay)/(2d0*root)
+         denom = decay - c*difference
+         if (growing .and. denom%val < tiny(1d0)) then
+            ! Exponential growth beyond machine range. An exact fixed
+            ! point stays fixed. Otherwise both speeds exceed the cap.
+            Af = merge(A0%val, huge(1d0), A0 == steady)
+            A_mean = Af
+         else if (growing .and. abs(c*difference) > 0.5d0*decay) then
+            A_mean = steady*t - (2d0*root*t + log(denom))/c
+            Af = steady + (A0 - steady)/denom
+         else
+            if (growing) then
+               ! Avoid differentiating a quotient with an exponentially small denominator.
+               decay = exp(2d0*root*t)
+               difference = difference*decay
+            end if
+            A_mean = steady*t + difference*log1p_over_x(-c*difference)
+            Af = steady + (A0 - steady)*decay/(1d0 - c*difference)
+         end if
+      else
+         ! u = exp(h*t)*(C_t - (h+c*A0)*S_t).
+         if (abs(x) <= 1d-2) then
+            C_t = 1d0 + x*(0.5d0 + x*(1d0/24d0 + x*(1d0/720d0 + x*(1d0/40320d0 + x/3628800d0))))
+            S_t = t*(1d0 + x*(1d0/6d0 + x*(1d0/120d0 + x*(1d0/5040d0 + x*(1d0/362880d0 + x/39916800d0)))))
+         else
+            root = sqrt(-discriminant)
+            C_t = cos(root*t)
+            S_t = sin(root*t)/root
+         end if
+         denom = C_t - (h + c*A0)*S_t
+         A_mean = -(h*t + log(denom))/c
+         Af = (A0*C_t + (a + h*A0)*S_t)/denom
+      end if
+      if (t < 1d0 .or. Af < 0d0) Af = 0d0
+   end subroutine eval_mean_amplitude
+
+
+   type(auto_diff_real_tdc) function log1p_over_x(x) result(y)
+      type(auto_diff_real_tdc), intent(in) :: x
+      integer :: i
+
+      if (abs(x%val) < 1d-2) then
+         y = 1d0/9d0
+         do i = 8, 1, -1
+            y = 1d0/dble(i) - x*y
+         end do
+      else
+         y = log1p(x)/x
+      end if
+   end function log1p_over_x
 
    !! Calculates the coefficients of the TDC velocity equation.
    !! The velocity equation is

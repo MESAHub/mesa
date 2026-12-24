@@ -21,7 +21,8 @@
       module turb_info
 
       use star_private_def
-      use const_def, only: dp, i8, ln10, pi4, no_mixing, convective_mixing, crystallized, phase_separation_mixing
+      use const_def, only: dp, i8, ln10, pi4, no_mixing, convective_mixing, semiconvective_mixing, &
+         crystallized, phase_separation_mixing
       use reconstructed_face_support, only: get_reconstructed_face_state_ad, get_reconstructed_hse_scale_height_ad, &
          get_effective_gradr_factor_ad, get_Lrad_per_gradT_face_ad
       use num_lib
@@ -69,7 +70,7 @@
             if (make_gradr_sticky_in_solver_iters .and. s% solver_iter > 3) then
                if (.not. s% fixed_gradr_for_rest_of_solver_iters(k)) then
                   s% fixed_gradr_for_rest_of_solver_iters(k) = &
-                     (s% mlt_mixing_type(k) == no_mixing)
+                     s% mlt_mixing_type(k) == no_mixing .and. s% mlt_vc_eff(k) == 0d0
                end if
             end if
             if (op_err /= 0) ierr = op_err
@@ -115,6 +116,7 @@
 
          ierr = 0
          nz = s% nz
+         make_gradr_sticky_in_solver_iters = .false.
          set_tau_conv = .false.
          if (present(set_tau_conv_in)) set_tau_conv = set_tau_conv_in
 
@@ -286,7 +288,8 @@
          end if
          call adjust_gradT_fraction(s, k, f)
 
-         if (s% mlt_mixing_type(k) == no_mixing .or. abs(gradr_factor%val) <= 1d-20) then
+         if ((s% mlt_vc_eff(k) == 0d0 .and. mixing_type /= semiconvective_mixing) .or. &
+               abs(gradr_factor%val) <= 1d-20) then
             s% L_conv(k) = 0d0
          else
             L0_ad = get_Lrad_per_gradT_face_ad( &
@@ -359,6 +362,7 @@
             end if
 
             s% mlt_vc_ad(k) = 0d0
+            s% mlt_vc_eff(k) = 0d0
             if (s% okay_to_set_mlt_vc .and. .not. s% hold_pulsation_background) s% mlt_vc(k) = 0d0
 
             s% mlt_D_ad(k) = 0d0
@@ -465,6 +469,8 @@
          integer, intent(in) :: k
          call set_no_mixing_superad_reduction(s,k)
          s% mlt_mixing_type(k) = no_mixing
+         s% mlt_vc_eff(k) = 0d0
+         s% L_conv(k) = 0d0
          s% mlt_mixing_length(k) = 0
          s% mlt_D(k) = 0
          s% mlt_cdc(k) = 0d0

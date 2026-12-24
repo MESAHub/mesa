@@ -1716,6 +1716,8 @@
                if (.not. s% RSP_flag) val = safe_log10(s% mlt_vc(k))
             case (p_mlt_vc)
                if (.not. s% RSP_flag) val = s% mlt_vc(k)
+            case (p_mlt_vc_eff)
+               if (.not. (s% RSP_flag .or. s% RSP2_flag)) val = s% mlt_vc_eff(k)
             case (p_mlt_D)
                val = s% mlt_D(k)
             case (p_mlt_gradT)

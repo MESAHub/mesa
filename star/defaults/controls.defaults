@@ -2315,6 +2315,22 @@
      TDC_include_inner_boundary_eddy_viscosity = .false.
 
 
+      ! TDC_use_time_averaged_convective_flux
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+      ! If true, local TDC uses the turbulent speed averaged over the timestep
+      ! to calculate the convective luminosity. This includes heat transported
+      ! before convection stops during the step. If false, TDC uses the final
+      ! turbulent speed. In either case, the final speed sets the chemical
+      ! diffusivity and supplies the initial speed for the next timestep.
+      ! The profile column ``mlt_vc_eff`` gives the velocity for heat transport.
+      ! This control has no effect on RSP or RSP2.
+
+      ! ::
+
+     TDC_use_time_averaged_convective_flux = .false.
+
+
       ! include_mlt_corr_to_TDC
       ! ~~~~~~~~~~~~~~~~~~~~~~~
 

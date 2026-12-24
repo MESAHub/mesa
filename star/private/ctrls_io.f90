@@ -109,6 +109,7 @@
     TDC_alpha_C, TDC_alpha_S, &
     TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation, &
     TDC_include_inner_boundary_eddy_viscosity, &
+    TDC_use_time_averaged_convective_flux, &
     TDC_use_dynamical_gradL, &
     TDC_num_innermost_cells_forced_nonturbulent, TDC_num_outermost_cells_forced_nonturbulent, &
     include_mlt_Pturb_in_thermodynamic_gradients, &
@@ -2162,6 +2163,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  s% TDC_alpha_S = TDC_alpha_S
  s% TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation = TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation
  s% TDC_include_inner_boundary_eddy_viscosity = TDC_include_inner_boundary_eddy_viscosity
+ s% TDC_use_time_averaged_convective_flux = TDC_use_time_averaged_convective_flux
  s% TDC_use_dynamical_gradL = TDC_use_dynamical_gradL
  s% TDC_num_innermost_cells_forced_nonturbulent = TDC_num_innermost_cells_forced_nonturbulent
  s% TDC_num_outermost_cells_forced_nonturbulent = TDC_num_outermost_cells_forced_nonturbulent
@@ -3916,6 +3918,7 @@ solver_test_partials_sink_name = s% solver_test_partials_sink_name
  TDC_alpha_S = s% TDC_alpha_S
  TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation = s% TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation
  TDC_include_inner_boundary_eddy_viscosity = s% TDC_include_inner_boundary_eddy_viscosity
+ TDC_use_time_averaged_convective_flux = s% TDC_use_time_averaged_convective_flux
  TDC_use_dynamical_gradL = s% TDC_use_dynamical_gradL
  TDC_num_innermost_cells_forced_nonturbulent = s% TDC_num_innermost_cells_forced_nonturbulent
  TDC_num_outermost_cells_forced_nonturbulent = s% TDC_num_outermost_cells_forced_nonturbulent

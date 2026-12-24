@@ -255,6 +255,7 @@
          real(dp) :: TDC_alpha_S
          logical :: TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation, &
             TDC_include_inner_boundary_eddy_viscosity
+         logical :: TDC_use_time_averaged_convective_flux
          logical :: include_mlt_corr_to_TDC
          logical :: TDC_include_eturb_in_energy_equation, use_rsp_form_of_scale_height
          logical :: TDC_adjust_mass_fallback_to_mlt

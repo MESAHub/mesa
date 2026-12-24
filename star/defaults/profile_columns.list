@@ -518,6 +518,9 @@
    !mlt_gradT ! same as gradT, mlt/TDC value for dlnT/dlnP.
    !mlt_log_abs_Y ! log10(abs(Y_face)) 
    !mlt_vc    ! convective velocity from mlt/TDC in cm/s
+   !mlt_vc_eff ! convective velocity for heat transport (cm/s)
+      ! TDC uses the timestep average if TDC_use_time_averaged_convective_flux is true.
+      ! Zero for TDC_alpha_C = 0. Static MLT uses mlt_vc.
    !log_mlt_vc ! log10(mlt_vc)
    !dvc_dt_TDC_div_g ! dimensionless ratio of convective velocity to g
 
