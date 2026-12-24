@@ -146,6 +146,11 @@ The ``colors`` history columns now use the photospheric ``Teff``, ``photosphere_
 and ``photosphere_r`` instead of the outermost-cell ``T(1)``, ``log10(grav(1))`` and
 ``R(1)``, so synthetic magnitudes change slightly.
 
+Fixed an issue where MESA overwrote the interpolated photospheric
+luminosity with the surface luminosity when ``tau_factor < 1``.
+This affected ``photosphere_L`` and ``Teff`` in releases ``r21.12.1``
+through ``r26.4.1``.
+
 Fixed an issue where the `find0_quadratic` subroutine provided by the `num` module could accidentally divide by 0 when the points used for the quadratic interpolant did not bracket a root.
 
 Incomplete split burns now trigger a stellar retry when they reach
