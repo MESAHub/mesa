@@ -1947,7 +1947,7 @@
 
       subroutine adjust_omega(s, nz, nz_old, nzlo, nzhi, old_j_rot, &
             old_dq, new_dq, old_dqbar, new_dqbar, ierr)
-         use hydro_rotation, only: w_div_w_roche_jrot, update1_i_rot_from_xh
+         use hydro_rotation, only: w_div_w_roche_jrot, w_div_w_roche_omega, update1_i_rot_from_xh
          use const_def, only: qp
          use accurate_sum, only: accurate_real, assignment(=), operator(+), operator(-)
          type (star_info), pointer :: s
@@ -1956,19 +1956,30 @@
             old_j_rot, old_dq, new_dq, old_dqbar, new_dqbar
          integer, intent(out) :: ierr
          type(accurate_real) :: j_error
-         real(dp) :: correction_norm, domega, r00
+         real(dp) :: correction_norm, domega, r00, sum_abs_j
          integer :: k
+         logical :: remesh_center
 
          ierr = 0
+         remesh_center = s% R_center == 0d0 .and. nzhi == nz
 
 !$OMP PARALLEL DO PRIVATE(k, r00) SCHEDULE(dynamic,2)
          do k = 1, nz
             r00 = get_r_from_xh(s,k)
-            s% w_div_w_crit_roche(k) = &
-               w_div_w_roche_jrot(r00,s% m(k),s% j_rot(k),s% cgrav(k), &
-               s% w_div_wcrit_max, s% w_div_wcrit_max2, s% w_div_wc_flag)
-            call update1_i_rot_from_xh(s, k)
-            s% omega(k) = s% j_rot(k)/s% i_rot(k)% val
+            ! Inside the old central cell Omega is regular and j varies as r^2.
+            if (remesh_center .and. k >= nzlo .and. s% q(k) < old_dq(nz_old)) then
+               s% w_div_w_crit_roche(k) = &
+                  w_div_w_roche_omega(r00,s% m(k),s% omega(k),s% cgrav(k), &
+                  s% w_div_wcrit_max, s% w_div_wcrit_max2, s% w_div_wc_flag)
+               call update1_i_rot_from_xh(s, k)
+               s% j_rot(k) = s% i_rot(k)% val*s% omega(k)
+            else
+               s% w_div_w_crit_roche(k) = &
+                  w_div_w_roche_jrot(r00,s% m(k),s% j_rot(k),s% cgrav(k), &
+                  s% w_div_wcrit_max, s% w_div_wcrit_max2, s% w_div_wc_flag)
+               call update1_i_rot_from_xh(s, k)
+               s% omega(k) = s% j_rot(k)/s% i_rot(k)% val
+            end if
          end do
 !$OMP END PARALLEL DO
 
@@ -2000,6 +2011,14 @@
             ierr = -1
             return
          end if
+
+         ! Dividing roundoff in the total angular momentum by the small
+         ! moment of inertia of the central cells can give a large domega.
+         if (remesh_center) then
+            sum_abs_j = dot_product(old_dqbar(1:nz_old), abs(old_j_rot(1:nz_old)))
+            if (abs(j_error%value()) <= spacing(sum_abs_j)) return
+         end if
+
          domega = real(j_error%value()/real(correction_norm,qp),dp)
          if (is_bad(domega)) then
             ierr = -1
