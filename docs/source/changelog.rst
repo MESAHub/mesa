@@ -85,6 +85,10 @@ conserving total angular momentum. See
 Bug Fixes
 ---------
 
+Fixed an issue where ``fe_core_infall_limit`` did not work for models
+using ``u_flag`` with ``report_max_infall_inside_fe_core = .true.``
+(the default). This bug affected ``r25.12.1`` and ``r26.4.1``.
+
 The white dwarf phase separation routine now uses a minimum mass
 tolerance of :math:`10^{-14} M_\star` when locating the previous
 crystallization boundary to account for roundoff during remeshing
