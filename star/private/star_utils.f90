@@ -2387,7 +2387,8 @@
          else
             e_p1 = 0
          end if
-         cell_specific_rotational_energy = 0.5d0*(e_p1 + e_00)
+         ! Average the specific rotational kinetic energies on the two faces.
+         cell_specific_rotational_energy = 0.25d0*(e_p1 + e_00)
       end function cell_specific_rotational_energy
 
 

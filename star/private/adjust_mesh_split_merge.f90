@@ -2181,7 +2181,7 @@
             w = w_div_w_roche_jrot(r, s% m(k), j, s% cgrav(k), &
                s% w_div_wcrit_max, s% w_div_wcrit_max2, s% w_div_wc_flag)
             call eval_i_rot(s% id, r, w, inertia)
-            face_energy = 0.5d0*pow2(j)/inertia% val
+            face_energy = 0.25d0*pow2(j)/inertia% val
          end function face_energy
       end function split_delta_energy
 
