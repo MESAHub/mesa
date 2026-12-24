@@ -349,17 +349,6 @@ contains
       call do_binary_job_controls_after(b% binary_id, b, doing_restart, ierr)
       if (ierr /= 0) return
 
-      if (doing_restart) then
-         ! setup things for common envelope in case of a restart
-         if (b% CE_flag .and. b% CE_init) then
-            call ce_init(b, doing_restart, ierr)
-            if (ierr /= 0) return
-         end if
-
-         ! A photo saved at termination can still have the previous step's _old values.
-         call binary_set_old_to_current(b)
-      end if
-
       evolve_loop : do while(continue_evolve_loop)  ! evolve one step per loop
 
          if (b% point_mass_i /= 0) then
@@ -900,13 +889,14 @@ contains
 
    subroutine do_binary_job_controls_after(binary_id, b, restart, ierr)
       use binary_utils
-      use binary_evolve, only : binary_finish_step
+      use binary_evolve, only : binary_finish_step, binary_set_old_to_current
       integer, intent(in) :: binary_id
       type (binary_info), pointer :: b
       logical, intent(in) :: restart
       integer, intent(out) :: ierr
       logical :: need_to_fix_generations
 
+      ierr = 0
       ! If something is changed in here, fix generations to zero so a retry wont
       ! erase change
       need_to_fix_generations = .false.
@@ -1015,7 +1005,19 @@ contains
             ierr = 0
          else
             ierr = -1
+            return
          end if
+      end if
+
+      if (restart) then
+         ! setup things for common envelope in case of a restart
+         if (b% CE_flag .and. b% CE_init) then
+            call ce_init(b, restart, ierr)
+            if (ierr /= 0) return
+         end if
+
+         ! A photo saved at termination can still have the previous step's _old values.
+         call binary_set_old_to_current(b)
       end if
 
    end subroutine do_binary_job_controls_after
