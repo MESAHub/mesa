@@ -685,7 +685,7 @@ contains
 
    subroutine check_TDC_degenerate()
       use tdc_support, only: eval_Af
-      type(auto_diff_real_tdc) :: A0, xi0, xi1, xi2, Af
+      type(auto_diff_real_tdc) :: A0, xi0, xi1, xi2, Af, A_mean, Af_only
 
       xi0 = -1d0
       xi1 = 2d0
@@ -705,8 +705,13 @@ contains
       A0%d1Array(1) = 1d0
       Af = eval_Af(1d0, A0, xi0, xi1, xi2)
       if (Af%val /= 0d0 .or. Af%d1Array(1) /= 0d0) stop 1
-      Af = eval_Af(3d0, A0, xi0, xi1, xi2)
-      if (Af%val /= 0d0 .or. Af%d1Array(1) /= 0d0) stop 1
+      Af_only = eval_Af(3d0, A0, xi0, xi1, xi2)
+      if (Af_only%val /= 0d0 .or. Af_only%d1Array(1) /= 0d0) stop 1
+      ! The integral up to the first zero is ln(9/8). Divide by the full timestep.
+      Af = eval_Af(3d0, A0, xi0, xi1, xi2, A_mean)
+      if (Af%val /= Af_only%val .or. any(Af%d1Array /= Af_only%d1Array) .or. &
+            abs(A_mean%val - log(9d0/8d0)/3d0) > 1d-14 .or. abs(A_mean%d1Array(1) - 4d0/9d0) > 1d-14) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect TDC mean after extinction')
 
       xi0 = 1d0
       xi1 = 0d0
@@ -714,6 +719,34 @@ contains
       A0 = 0.5d0
       Af = eval_Af(2d0, A0, xi0, xi1, xi2)
       if (Af%val /= 1.5d0) stop 1
+
+      ! A(t) = A0 - t/2 reaches zero exactly at the end of the step.
+      ! The repeated-root solution retains the partials from the active side.
+      A0 = 1d0
+      A0%d1Array(1) = 1d0
+      xi0 = -1d0
+      Af = eval_Af(2d0, A0, xi0, xi1, xi2, A_mean)
+      if (Af%val /= 0d0 .or. A_mean%val /= 0.5d0 .or. Af%d1Array(1) /= 1d0 .or. A_mean%d1Array(1) /= 1d0) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect TDC partials at the first zero')
+
+      ! Starting from rest, A(t) = xi0*t/2 for positive driving. At xi0 = 0
+      ! retain dAf/dxi0 = dt/2 and dA_mean/dxi0 = dt/4 from this side.
+      A0 = 0d0
+      xi0 = 0d0
+      xi0%d1Array(1) = 1d0
+      Af_only = eval_Af(2d0, A0, xi0, xi1, xi2)
+      Af = eval_Af(2d0, A0, xi0, xi1, xi2, A_mean)
+      if (Af%val /= Af_only%val .or. any(Af%d1Array /= Af_only%d1Array) .or. &
+            Af%val /= 0d0 .or. A_mean%val /= 0d0 .or. Af%d1Array(1) /= 1d0 .or. A_mean%d1Array(1) /= 0.5d0) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect TDC partials at zero driving')
+
+      ! With compression alone A(t) = exp(20*t). Here tanh(J*dt/4) rounds to 1.
+      A0 = 1d0
+      xi0 = 0d0
+      xi1 = 40d0
+      Af = eval_Af(2d0, A0, xi0, xi1, xi2, A_mean)
+      if (abs(Af%val/exp(40d0) - 1d0) > 1d-14 .or. abs(40d0*A_mean%val/expm1(40d0) - 1d0) > 1d-14) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect TDC solution for compression alone')
    end subroutine check_TDC_degenerate
 
 end program test_turb

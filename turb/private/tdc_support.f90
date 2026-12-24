@@ -32,7 +32,6 @@ public :: Q_bisection_search
 public :: negative_Y_brackets
 public :: convert
 public :: unconvert
-public :: safe_tanh
 public :: tdc_info
 public :: eval_Af
 public :: eval_xis
@@ -430,22 +429,6 @@ contains
       end function dQdZ_bisection_search
    end subroutine negative_Y_brackets
 
-   !> Computes the hyperbolic tangent of x in a way that is numerically safe.
-   !!
-   !! @param x Input
-   !! @param z Output
-   type(auto_diff_real_tdc) function safe_tanh(x) result(z)
-      type(auto_diff_real_tdc), intent(in) :: x
-
-      if (x > 50d0) then
-         z = 1d0
-      else if (x < -50d0) then
-         z = -1d0
-      else
-         z = tanh(x)
-      end if
-   end function safe_tanh
-
    !> The TDC newton solver needs higher-order partial derivatives than
    !! the star newton solver, because the TDC one needs to pass back a result
    !! which itself contains the derivatives that the star solver needs.
@@ -519,7 +502,7 @@ contains
       ! Y_env sets the acceleration of blobs.
       call eval_xis(info, Y_env, xi0, xi1, xi2)
       if (info%use_time_averaged_convective_flux) then
-         call eval_mean_amplitude(info%dt, info%A0, xi0, xi1, xi2, Af, A_flux)
+         Af = eval_Af(info%dt, info%A0, xi0, xi1, xi2, A_flux)
          if (A_flux > info%max_flux_amplitude) A_flux = info%max_flux_amplitude
       else
          Af = eval_Af(info%dt, info%A0, xi0, xi1, xi2)
@@ -531,117 +514,6 @@ contains
       Q = (info%L - info%L0*info%gradL) - info%L0 * Y - info%c0*A_flux*Y_env
 
    end subroutine compute_Q
-
-
-   subroutine eval_mean_amplitude(dt, A0, xi0, xi1, xi2, Af, A_mean)
-      real(dp), intent(in) :: dt
-      type(auto_diff_real_tdc), intent(in) :: A0, xi0, xi1, xi2
-      type(auto_diff_real_tdc), intent(out) :: Af, A_mean
-      type(auto_diff_real_tdc) :: a, h, c, discriminant, root, t, p, x, denom, steady, decay, difference
-      type(auto_diff_real_tdc) :: integral, numer, prev, term, next, C_t, S_t
-      integer :: i
-      logical :: growing
-
-      ! In units of the timestep, A' = a + 2*h*A + c*A**2.
-      ! Shear contributes to a. Compression can make h positive.
-      if (xi0 <= 0d0 .and. A0 == 0d0) then
-         Af = 0d0
-         A_mean = 0d0
-         return
-      end if
-      a = (dt/2d0)*xi0
-      h = (dt/4d0)*xi1
-      c = (dt/2d0)*xi2
-      discriminant = pow2(h) - a*c
-
-      ! Stop at the first zero of A, but average over the full timestep.
-      t = 1d0
-      if (a < 0d0) then
-         p = -a - h*A0
-         if (p > 0d0 .and. abs(discriminant)*pow2(A0) < 1d-3*pow2(p)) then
-            x = discriminant*pow2(A0/p)
-            t = (A0/p)*(1d0 + x*(1d0/3d0 + x*(1d0/5d0 + x*(1d0/7d0 + x/9d0))))
-         else if (discriminant > 0d0) then
-            root = sqrt(discriminant)
-            denom = p - root*A0
-            if (h <= 0d0) denom = -a*(1d0 - c*A0/(root - h))
-            if (denom > 0d0) t = log1p(2d0*root*A0/denom)/(2d0*root)
-         else if (discriminant < 0d0) then
-            root = sqrt(-discriminant)
-            if (p > 0d0) then
-               t = atan(root*A0/p)/root
-            else
-               t = (pi/2d0 - atan(p/(root*A0)))/root
-            end if
-         end if
-         if (t >= 1d0) t = 1d0
-      end if
-
-      ! With u(0) = 1 and u' = -c*A*u, the integral is -log(u)/c.
-      ! Expand (1-u)/c for short steps, including c = 0 and repeated roots.
-      x = discriminant*pow2(t)
-      if (abs(x) <= 1d-2 .and. abs(h*t) <= 0.2d0) then
-         prev = A0*t
-         term = a*pow2(t)/2d0 + h*t*prev
-         integral = prev + term
-         numer = prev + 2d0*term
-         h = 2d0*h*t
-         a = -a*c*pow2(t)
-         do i = 3, 14
-            next = (h*term + (a/dble(i-1))*prev)/dble(i)
-            integral = integral + next
-            numer = numer + dble(i)*next
-            prev = term
-            term = next
-         end do
-         A_mean = integral*log1p_over_x(-c*integral)
-         Af = numer/(1d0 - c*integral)
-      else if (x > 1d-2) then
-         ! Factor out the growing exponential. Choose the equilibrium root
-         ! that remains finite as the quadratic damping goes to zero.
-         root = sqrt(discriminant)
-         decay = exp(-2d0*root*t)
-         growing = h > 0.5d0*root
-         if (growing) then
-            steady = -a/(root + h)
-         else
-            steady = a/(root - h)
-         end if
-         difference = (A0 - steady)*(1d0 - decay)/(2d0*root)
-         denom = decay - c*difference
-         if (growing .and. denom%val < tiny(1d0)) then
-            ! Exponential growth beyond machine range. An exact fixed
-            ! point stays fixed. Otherwise both speeds exceed the cap.
-            Af = merge(A0%val, huge(1d0), A0 == steady)
-            A_mean = Af
-         else if (growing .and. abs(c*difference) > 0.5d0*decay) then
-            A_mean = steady*t - (2d0*root*t + log(denom))/c
-            Af = steady + (A0 - steady)/denom
-         else
-            if (growing) then
-               ! Avoid differentiating a quotient with an exponentially small denominator.
-               decay = exp(2d0*root*t)
-               difference = difference*decay
-            end if
-            A_mean = steady*t + difference*log1p_over_x(-c*difference)
-            Af = steady + (A0 - steady)*decay/(1d0 - c*difference)
-         end if
-      else
-         ! u = exp(h*t)*(C_t - (h+c*A0)*S_t).
-         if (abs(x) <= 1d-2) then
-            C_t = 1d0 + x*(0.5d0 + x*(1d0/24d0 + x*(1d0/720d0 + x*(1d0/40320d0 + x/3628800d0))))
-            S_t = t*(1d0 + x*(1d0/6d0 + x*(1d0/120d0 + x*(1d0/5040d0 + x*(1d0/362880d0 + x/39916800d0)))))
-         else
-            root = sqrt(-discriminant)
-            C_t = cos(root*t)
-            S_t = sin(root*t)/root
-         end if
-         denom = C_t - (h + c*A0)*S_t
-         A_mean = -(h*t + log(denom))/c
-         Af = (A0*C_t + (a + h*A0)*S_t)/denom
-      end if
-      if (t < 1d0 .or. Af < 0d0) Af = 0d0
-   end subroutine eval_mean_amplitude
 
 
    type(auto_diff_real_tdc) function log1p_over_x(x) result(y)
@@ -786,8 +658,10 @@ contains
    !!
    !! When J^2 > 0 the solution for w is hyperbolic in time.
    !! When J^2 < 0 the solution is trigonometric, behaving like tan(J * t / 4 + c).
+   !! When J^2 = 0 the two roots of the quadratic coincide. We take the
+   !! common limit of the two solutions, including their partial derivatives.
    !!
-   !! In the trigonometric branch note that once the solution passes through its first
+   !! In any of these branches, once a decaying solution passes through its first
    !! root the solution for all later times is w(t) = 0. This is not a solution to the
    !! convective velocity equation as written above, but *is* a solution to the convective
    !! energy equation (multiply the velocity equation by w), which is the one we actually
@@ -800,68 +674,152 @@ contains
    !! @param xi1 The prefactor of the linear term in the convective velocity equation.
    !! @param xi2 The prefactor of the quadratic term in the convective velocity equation.
    !! @param Af Output, the convection speed at the end of the step (cm/s)
-   function eval_Af(dt, A0, xi0, xi1, xi2) result(Af)
+   !! @param A_mean If requested, the mean amplitude over the full timestep (cm/s).
+   function eval_Af(dt, A0, xi0, xi1, xi2, A_mean) result(Af)
       real(dp), intent(in) :: dt
       type(auto_diff_real_tdc), intent(in) :: A0, xi0, xi1, xi2
-      type(auto_diff_real_tdc) :: Af  ! output
-      type(auto_diff_real_tdc) :: J2, J, Jt4, num, den, y_for_atan, root, H
-      real(dp) :: b
+      type(auto_diff_real_tdc), intent(out), optional :: A_mean
+      type(auto_diff_real_tdc) :: Af
+      type(auto_diff_real_tdc) :: J2, J, Jt4, y_for_atan, a, h, c, t, p, x, C_t, S_t, den
+      type(auto_diff_real_tdc) :: steady, decay, difference, integral, prev, term, next
+      integer :: i
+      logical :: extinct, growing
 
-      J2 = pow2(xi1) - 4d0 * xi0 * xi2
+      ! A face starting from rest with no driving stays at rest. For A0 = xi0 = xi1 = 0
+      ! use the repeated-root limit below to retain dAf/dxi0 = dt/2 from the growing side.
+      if (A0 == 0d0 .and. (xi0 < 0d0 .or. (xi0 == 0d0 .and. xi1 /= 0d0))) then
+         Af = 0d0
+         if (present(A_mean)) A_mean = 0d0
+         return
+      end if
 
-      if (J2 > 0d0) then  ! Hyperbolic branch
+      ! Measure time t in units of dt. Then dA/dt = a + 2*h*A + c*A**2.
+      ! Shear contributes to a. Compression can make h positive.
+      a = (dt/2d0)*xi0
+      h = (dt/4d0)*xi1
+      c = (dt/2d0)*xi2
+      J2 = pow2(xi1) - 4d0*xi0*xi2
+      if (J2 /= 0d0) then
          J = sqrt(abs(J2))  ! Only compute once we know J2 is not 0
-         Jt4 = 0.25d0 * dt * J
-         num = safe_tanh(Jt4) * (2d0 * xi0 + A0 * xi1) + A0 * J
-         ! Check the numerator since the continuation can have a pole after A reaches zero.
-         if (num <= 0d0) then
-            Af = 0d0
-         else
-            den = J - safe_tanh(Jt4) * (xi1 + 2d0 * A0 * xi2)
-            Af = num/den
-         end if
-      else if (J2 < 0d0) then  ! Trigonometric branch
-         J = sqrt(abs(J2))  ! Only compute once we know J2 is not 0
-         Jt4 = 0.25d0 * dt * J
+         Jt4 = 0.25d0*dt*J
+      end if
 
-         ! This branch contains decaying solutions that reach A = 0, at which point
-         ! they switch onto the 'zero' branch. So we have to calculate the position of
-         ! the first root to check it against dt.
-         y_for_atan = xi1 + 2d0 * A0 * xi2
-         root = atan(xi1 / J) - atan(y_for_atan / J)
-
-         ! The root enters into a tangent, so we can freely shift it by pi and
-         ! get another root. We care about the first positive root, and the above prescription
-         ! is guaranteed to give an answer between (-2*pi,2*pi) because atan produces an answer in [-pi,pi],
-         ! so we add/subtract a multiple of pi to get the root into [0,pi).
-         if (root > pi) then
-            root = root - pi
-         else if (root < -pi) then
-            root = root + 2d0*pi
-         else if (root < 0d0) then
-            root = root + pi
-         end if
-
-         if (Jt4 < root) then
-            num = -xi1 + J * tan(Jt4 + atan(y_for_atan / J))
-            den = 2d0 * xi2
-            Af = num / den
-         else
-            Af = 0d0
-         end if
-      else  ! if (J2 == 0d0) then
-         ! Limit of tanh(b*sqrt(J2))/sqrt(J2), retaining the AD derivatives.
-         b = 0.25d0*dt
-         H = b - pow3(b)*J2/3d0 + (2d0/15d0)*pow5(b)*pow2(J2)
-         num = A0 + H*(2d0*xi0 + A0*xi1)
-         den = 1d0 - H*(xi1 + 2d0*A0*xi2)
-         if (num < 0d0) then
-            Af = 0d0
-         else
-            Af = num/den
+      ! Decaying solutions that reach A = 0 switch onto the 'zero' branch.
+      ! Check the numerator since the continuation can have a pole after A reaches zero.
+      ! Only a < 0 can bring a positive amplitude to zero in finite time.
+      t = huge(1d0)
+      if (a < 0d0) then
+         p = -a - h*A0
+         ! At J2 = 0 the numerator is A0 - p*t. Expand the time of the first
+         ! zero about A0/p so that we retain its derivatives at J2 = 0.
+         x = pow2(0.25d0*dt)*J2
+         if (p > 0d0 .and. abs(x%val)*pow2(A0%val) < 1d-3*pow2(p%val)) then
+            x = x*pow2(A0/p)
+            t = (A0/p)*(1d0 + x*(1d0/3d0 + x*(1d0/5d0 + x*(1d0/7d0 + x/9d0))))
+         else if (J2 > 0d0) then
+            ! Hyperbolic branch. A zero requires tanh(Jt4*t) = Jt4*A0/p < 1.
+            den = p - Jt4*A0
+            if (h <= 0d0) den = -a*(1d0 - c*A0/(Jt4 - h))
+            if (den > 0d0) t = log1p(2d0*Jt4*A0/den)/(2d0*Jt4)
+         else if (J2 < 0d0) then
+            ! The root enters into a tangent, so we can freely shift it by pi and
+            ! get another root. We care about the first positive root. Choose the
+            ! angle in (0,pi) satisfying tan(Jt4*t) = Jt4*A0/p.
+            if (p > 0d0) then
+               t = atan(Jt4*A0/p)/Jt4
+            else
+               t = (pi/2d0 - atan(p/(Jt4*A0)))/Jt4
+            end if
          end if
       end if
 
+      ! At a zero exactly at the end of the step the repeated-root solution
+      ! retains the active-side partials. After extinction all partials of Af vanish.
+      extinct = t < 1d0 .or. (t == 1d0 .and. J2 /= 0d0)
+      if (extinct .and. .not. present(A_mean)) then
+         Af = 0d0
+         return
+      end if
+      if (t >= 1d0) t = 1d0
+
+      ! We need A at t and, optionally, its integral from 0 to t. Since time
+      ! is in units of dt this integral is the mean over the entire timestep,
+      ! including the time spent at A = 0.
+      !
+      ! With u(0) = 1 and u' = -c*A*u, the integral is -log(u)/c.
+      ! Then u'' = 2*h*u' - a*c*u. The sign of x = J2*(dt*t/4)**2
+      ! determines which solution to use away from the repeated root.
+      x = pow2(0.25d0*dt)*J2*pow2(t)
+      if (x > 1d-2) then  ! Hyperbolic branch
+         ! Factor out the growing exponential. Choose the equilibrium root
+         ! that remains finite as the quadratic damping goes to zero.
+         decay = exp(-2d0*Jt4*t)
+         growing = h > 0.5d0*Jt4
+         if (growing) then
+            steady = -2d0*xi0/(J + xi1)
+         else
+            steady = 2d0*xi0/(J - xi1)
+         end if
+         difference = (A0 - steady)*(1d0 - decay)/(2d0*Jt4)
+         den = decay - c*difference
+         if (growing .and. den%val < tiny(1d0)) then
+            ! Exponential growth beyond machine range. An exact fixed
+            ! point stays fixed. Otherwise both speeds exceed the cap.
+            Af = merge(A0%val, huge(1d0), A0 == steady)
+            if (present(A_mean)) A_mean = Af
+         else if (growing .and. abs(c*difference) > 0.5d0*decay) then
+            Af = steady + (A0 - steady)/den
+            if (present(A_mean)) A_mean = steady*t - (2d0*Jt4*t + log(den))/c
+         else
+            if (growing) then
+               ! Avoid differentiating a quotient with an exponentially small denominator.
+               decay = exp(2d0*Jt4*t)
+               difference = difference*decay
+            end if
+            Af = steady + (A0 - steady)*decay/(1d0 - c*difference)
+            if (present(A_mean)) A_mean = steady*t + difference*log1p_over_x(-c*difference)
+         end if
+      else if (x < -1d-2) then  ! Trigonometric branch
+         y_for_atan = xi1 + 2d0 * A0 * xi2
+         if (extinct) then
+            Af = 0d0
+         else
+            Af = (-xi1 + J * tan(Jt4 + atan(y_for_atan / J))) / (2d0 * xi2)
+         end if
+         if (present(A_mean)) then
+            den = cos(Jt4*t) - (h + c*A0)*sin(Jt4*t)/Jt4
+            A_mean = -(h*t + log(den))/c
+         end if
+      else
+         ! Limit as J2 goes to zero, retaining the AD derivatives. For J2 < 0,
+         ! C_t = cos(Jt4*t) and S_t = sin(Jt4*t)/Jt4. For J2 > 0 replace
+         ! cos and sin by cosh and sinh. In both cases u = exp(h*t)*den.
+         C_t = 1d0 + x*(0.5d0 + x*(1d0/24d0 + x*(1d0/720d0 + x*(1d0/40320d0 + x/3628800d0))))
+         S_t = t*(1d0 + x*(1d0/6d0 + x*(1d0/120d0 + x*(1d0/5040d0 + x*(1d0/362880d0 + x/39916800d0)))))
+         den = C_t - (h + c*A0)*S_t
+         Af = (A0*C_t + (a + h*A0)*S_t)/den
+         if (present(A_mean)) then
+            if (abs(h*t) <= 0.2d0) then
+               ! For short steps u is close to 1. Expand (1-u)/c instead
+               ! of subtracting nearly equal numbers. This also works at c = 0.
+               prev = A0*t
+               term = a*pow2(t)/2d0 + h*t*prev
+               integral = prev + term
+               h = 2d0*h*t
+               a = -a*c*pow2(t)
+               do i = 3, 14
+                  next = (h*term + (a/dble(i-1))*prev)/dble(i)
+                  integral = integral + next
+                  prev = term
+                  term = next
+               end do
+               A_mean = integral*log1p_over_x(-c*integral)
+            else
+               A_mean = -(h*t + log(den))/c
+            end if
+         end if
+      end if
+      if (extinct .or. Af < 0d0) Af = 0d0
    end function eval_Af
 
 end module tdc_support
