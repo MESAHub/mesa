@@ -29,8 +29,7 @@ implicit none
 private
 public :: set_Y
 public :: Q_bisection_search
-public :: dQdZ_bisection_search
-public :: Af_bisection_search
+public :: negative_Y_brackets
 public :: convert
 public :: unconvert
 public :: safe_tanh
@@ -185,218 +184,251 @@ contains
 
    end subroutine Q_bisection_search
 
-   !> This routine performs a bisection search for dQ/dZ=0 with Y < 0.
-   !! The domain is assumed to be restricted to have Af > 0, so that dQ/dZ is
-   !! continuous and monotone. This is checked, and if it fails a MESA ERROR is called
-   !! rather than throwing an ierr because if the rest of the TDC logic is correct this should
-   !! not happen.
-   !!
-   !! The search continues until the domain is narrowed to less than a width of bracket_tolerance (1d-4),
-   !! or until more than max_iter iterations have been taken.
-   !!
-   !! There is a check at the start to verify that dQ/dZ takes on opposite signs on either end of the
-   !! domain. This is allows us to bail early if there is no root in the domain.
+   !> Bracket the roots of Q for Y < 0, in order of increasing Z = ln(-Y).
+   !! Q can increase, decrease, then increase again. Branch i spans Z(i-1) to Z(i).
+   !! If search_order(1) is zero the solution is radY and we don't need to do a search.
    !!
    !! @param info tdc_info type storing various quantities that are independent of Y.
-   !! @param lower_bound_Z Lower bound on Z. Note that this is an input *and* an output.
-   !! @param upper_bound_Z Upper bound on Z. Note that this is an input *and* an output.
-   !! @param Z Output: the midpoint of the final bounds.
-   !! @param has_root True if a root was found, False otherwise.
-   subroutine dQdZ_bisection_search(info, lower_bound_Z_in, upper_bound_Z_in, Z, has_root)
+   !! @param radY Superadiabaticity if radiation carries the entire luminosity.
+   !! @param Y_structure Superadiabaticity required by the stellar temperature equation, if available.
+   !! @param have_structure_constraint False disables structural root selection. Defaults to present(Y_structure).
+   !! @param Z On entry Z(0) and Z(3) bound the search. On return Z bounds the requested intervals.
+   !! @param search_order Branches to search in order. Only the instantaneous flux can
+   !!                     retry the other active branch. Zero indicates no further search.
+   subroutine negative_Y_brackets(info, radY, Y_structure, have_structure_constraint, Z, search_order)
       ! Inputs
       type(tdc_info), intent(in) :: info
-      type(auto_diff_real_tdc), intent(in) :: lower_bound_Z_in, upper_bound_Z_in
+      type(auto_diff_real_tdc), intent(in) :: radY
+      real(dp), intent(in), optional :: Y_structure
+      logical, intent(in), optional :: have_structure_constraint
 
       ! Outputs
-      type(auto_diff_real_tdc), intent(out) :: Z
-      logical, intent(out) :: has_root
+      type(auto_diff_real_tdc), intent(inout) :: Z(0:3)
+      integer, intent(out) :: search_order(2)
 
       ! Parameters
-      real(dp), parameter :: bracket_tolerance = 1d-4
-      integer, parameter :: max_iter = 50
+      integer, parameter :: max_iter = 60
 
       ! Intermediates
-      type(auto_diff_real_tdc) :: lower_bound_Z, upper_bound_Z
-      type(auto_diff_real_tdc) :: Y, Af, Q, Q_lb, Q_ub, dQdZ, dQdZ_lb, dQdZ_ub
+      type(auto_diff_real_tdc) :: Y, Q, Af, A_flux
+      real(dp) :: lower_bound_Z, upper_bound_Z, Zmid, Q_lb, dQdZ_lb, dQdZ_ub, bracket_tolerance
+      logical :: radiative_root, have_structure
       integer :: iter
 
-      ! Set up
-      lower_bound_Z = lower_bound_Z_in  !lower_bound_Z_in
-      lower_bound_Z%d1val1 = 1d0
-      upper_bound_Z = upper_bound_Z_in
-      upper_bound_Z%d1val1 = 1d0
-
-      ! Check bounds
-      Y = set_Y(.false., lower_bound_Z)
-      call compute_Q(info, Y, Q_lb, Af)
-      if (Af == 0) then
-         write(*,*) 'Z_lb, A0, Af', lower_bound_Z%val, info%A0%val, Af%val
-         call mesa_error(__FILE__,__LINE__,'bad call to tdc_support dQdZ_bisection_search: Af == 0')
-      end if
-      dQdZ_lb = differentiate_1(Q_lb)
-
-      Y = set_Y(.false., upper_bound_Z)
-      call compute_Q(info, Y, Q_ub, Af)
-      if (Af == 0) then
-         write(*,*) 'Z_ub, A0, Af', lower_bound_Z%val, info%A0%val, Af%val
-         call mesa_error(__FILE__,__LINE__,'bad call to tdc_support dQdZ_bisection_search: Af == 0')
-      end if
-      dQdZ_ub = differentiate_1(Q_ub)
-
-      ! Check to make sure that the lower and upper bounds on Z actually bracket
-      ! a solution to dQ/dZ = 0.
-      has_root = .true.
-      if (dQdZ_lb * dQdZ_ub > 0d0) then
-         if (info%report) then
-            write(*,*) 'dQdZ bisection error. Initial Z window does not bracket a solution.'
-            write(*,*) 'Q(Lower Z)',Q_lb%val
-            write(*,*) 'Q(Upper Z)',Q_ub%val
-            write(*,*) 'dQdZ(Lower Z)',dQdZ_lb%val
-            write(*,*) 'dQdZ(Upper Z)',dQdZ_ub%val
-            write(*,*) 'tolerance', bracket_tolerance
-            write(*,*) 'Y', Y%val
-            write(*,*) 'dYdZ', Y%d1val1
-            write(*,*) 'exp(Z)', exp(Z%val)
-            write(*,*) 'Z', Z%val
-            write(*,*) 'A0', info%A0%val
-            write(*,*) 'c0', info%c0%val
-            write(*,*) 'L', info%L%val
-            write(*,*) 'L0', info%L0%val
-            write(*,*) 'grada', info%grada%val
-            write(*,*) 'gradL', info%gradL%val
-            write(*,'(A)')
-         end if
-         has_root = .false.
-         return
-      end if
-
-      ! Bisection search
-      do iter=1,max_iter
-         Z = (upper_bound_Z + lower_bound_Z) / 2d0
-         Z%d1val1 = 1d0
-         Y = set_Y(.false., Z)
-
-         call compute_Q(info, Y, Q, Af)
-         dQdZ = differentiate_1(Q)
-
-         ! We only ever call this when Y < 0.
-         ! In this regime, dQ/dZ can take on either sign, and has at most one stationary point.
-
-         if (info%report) write(*,*) 'Bisecting dQdZ. Z, dQdZ, Z_lb, dQdZ_lb, Z_ub, dQdZ_ub', &
-                                      Z%val, dQdZ%val, lower_bound_Z%val, dQdZ_lb%val, upper_bound_Z%val, dQdZ_ub%val
-
-         if (dQdZ > 0d0 .and. dQdZ_ub > 0d0) then
-            upper_bound_Z = Z
-            dQdZ_ub = dQdZ
-         else if (dQdZ > 0d0 .and. dQdZ_lb > 0d0) then
-            lower_bound_Z = Z
-            dQdZ_lb = dQdZ
-         else if (dQdZ < 0d0 .and. dQdZ_ub < 0d0) then
-            upper_bound_Z = Z
-            dQdZ_ub = dQdZ
-         else if (dQdZ < 0d0 .and. dQdZ_lb < 0d0) then
-            lower_bound_Z = Z
-            dQdZ_lb = dQdZ
-         end if
-
-         if (upper_bound_Z - lower_bound_Z < bracket_tolerance) then
-            Z = (upper_bound_Z + lower_bound_Z) / 2d0
-            call compute_Q(info, Y, Q, Af)
+      ! For the instantaneous flux A_flux = Af, the amplitude at the end of the step.
+      ! For the averaged flux A_flux = min(mean(A), max_flux_amplitude).
+      ! For Y < 0 we have Y_env = Y, so the luminosity equation becomes
+      !
+      !    Q = L0*(radY - Y) + c0*(-Y)*A_flux = 0.
+      !
+      ! As we make Y more negative, the first term increases. Buoyancy brakes the
+      ! turbulent motions, so A_flux can decrease fast enough for Q to turn over.
+      ! We first check whether we can write down the solution or use the whole interval.
+      search_order = 0
+      if (info%use_time_averaged_convective_flux .and. info%Eq_div_w <= 0d0) then
+         ! Without shear, turbulence cannot start from rest at negative Y.
+         if (info%A0 == 0d0) return
+         ! With buoyancy and damping alone, (-Y)*mean(A) can increase or stay
+         ! constant as we increase -Y. The radiative term increases, so Q has just one root.
+         if (info%TDC_alpha_Pt*info%dV >= 0d0) then
+            Z(1) = Z(3)
+            search_order(1) = 1
             return
          end if
-      end do
-
-   end subroutine dQdZ_bisection_search
-
-   !> This routine performs a bisection search for the least-negative Y such that Af(Y) = 0.
-   !! Once we find that, we return a Y that is just slightly less negative so that Af > 0.
-   !! This is important for our later bisection of dQ/dZ, because we want the upper-Z end of
-   !! the domain we bisect to have dQ/dZ < 0, which means it has to capture the fact that d(Af)/dZ < 0,
-   !! and so the Z we return has to be on the positive-Af side of the discontinuity in dQdZ.
-   !!
-   !! Note that monotonicity is assumed, not verified!
-   !! Af(Y) is monotonic in Y for negative Y by construction, so this shouldn't be a problem.
-   !!
-   !! The search continues until the domain is narrowed to less than a width of bracket_tolerance (1d-4),
-   !! or until more than max_iter iterations have been taken.
-   !!
-   !! There is a check at the start to verify that Af == 0 at the most-negative end of the domain.
-   !! This is allows us to bail early if there is no root in the domain.
-   !!
-   !! @param info tdc_info type storing various quantities that are independent of Y.
-   !! @param lower_bound_Z Lower bound on Z. Note that this is an input *and* an output.
-   !! @param upper_bound_Z Upper bound on Z. Note that this is an input *and* an output.
-   !! @param Z Output: The bound on the positive-Af side of the root (which always is the lower bound).
-   !! @param Af Output: Af(Z).
-   !! @param ierr 0 if everything worked, 1 if the domain does not contain a root.
-   subroutine Af_bisection_search(info, lower_bound_Z_in, upper_bound_Z_in, Z, Af, ierr)
-      ! Inputs
-      type(tdc_info), intent(in) :: info
-      type(auto_diff_real_tdc), intent(in) :: lower_bound_Z_in, upper_bound_Z_in
-
-      ! Outputs
-      integer, intent(out) :: ierr
-      type(auto_diff_real_tdc), intent(out) :: Z, Af
-
-      ! Parameters
-      real(dp), parameter :: bracket_tolerance = 1d-4
-      integer, parameter :: max_iter = 50
-
-      ! Intermediates
-      type(auto_diff_real_tdc) :: lower_bound_Z, upper_bound_Z
-      type(auto_diff_real_tdc) :: Y, Q
-      integer :: iter
-
-      ! Set up
-      ierr = 0
-      lower_bound_Z = lower_bound_Z_in
-      upper_bound_Z = upper_bound_Z_in
-
-      Y = set_Y(.false., upper_bound_Z)
-      call compute_Q(info, Y, Q, Af)
-      if (Af > 0) then  ! d(Af)/dZ < 0, so if Af(upper_bound_Z) > 0 there's no solution in this interval.
-         ierr = 1
-         return
       end if
 
-      Y = set_Y(.false., lower_bound_Z)
-      call compute_Q(info, Y, Q, Af)
-      if (Af == 0) then
-         ! We want to find Z such that Af(Z) is just barely above zero.
-         ! We do this by finding Z such that Af(Z) == 0, then backing off to slightly smaller Z.
-         ! Because d(Af)/dZ < 0, this gives a Z such that Af(Z) > 0.
-         ! Hence, if Af(lower_bound_Z) == 0 then Af = 0 uniformly in this interval and we cannot
-         ! return Z such that Af(Z) is just barely non-zero.
-         ierr = 2
-         return
+      ! Shear can drive turbulence even when the starting amplitude is zero.
+      ! A radiative shortcut requires zero flux amplitude at that root.
+      call compute_Q(info, radY, Q, Af, A_flux)
+      radiative_root = A_flux == 0d0
+      have_structure = present(Y_structure)
+      if (present(have_structure_constraint)) have_structure = have_structure .and. have_structure_constraint
+      if (have_structure) have_structure = .not. is_bad(Y_structure) .and. Y_structure < 0d0
+      if (radiative_root) then
+         if (info%use_time_averaged_convective_flux) then
+            if (.not. have_structure) return
+         else if (info%A0 < 1d-10) then
+            ! For numerical reasons we impose a cutoff of 1d-10 cm/s. For much smaller
+            ! starting amplitudes the point where Af reaches zero can lie below Z(0).
+            return
+         end if
+         if (have_structure) then
+            ! A radiative root can coexist with a root with nonzero convective flux.
+            ! Check which applies at the gradient required by the temperature equation.
+            Y = Y_structure
+            call compute_Q(info, Y, Q, Af, A_flux)
+            if (A_flux == 0d0) return
+         end if
+      else if (info%use_time_averaged_convective_flux .and. radY < 0d0) then
+         ! At a root L0*(Y - radY) = c0*(-Y)*A_flux >= 0, so radY <= Y < 0.
+         ! Check the sign of Q after converting back from Z before narrowing the bracket.
+         upper_bound_Z = log(-radY%val)
+         if (upper_bound_Z > Z(0)%val .and. upper_bound_Z < Z(3)%val) then
+            call eval_Q(upper_bound_Z)
+            if (Q > 0d0) Z(3) = upper_bound_Z
+         end if
       end if
 
-      do iter=1,max_iter
-         Z = (upper_bound_Z + lower_bound_Z) / 2d0
-         Y = set_Y(.false., Z)
+      ! First consider the instantaneous flux, for which A_flux = Af.
+      ! We divide the possible functions Af(Z) into three classes:
+      ! 1. Af(lower_bound_Z) == 0. In this case Af is zero over the whole interval, because d(Af)/dZ <= 0.
+      !    This means that the instantaneous convective flux is zero, so we just return the radiative answer.
+      ! 2. Af(upper_bound_Z) > 0. In this case Af is non-zero over the whole interval, so there is no discontinuity
+      !    in dQ/dZ, and we can proceed to bisect to search for a root in dQ/dZ.
+      ! 3. Af(upper_bound_Z) == 0 and Af(lower_bound_Z) > 0. In this case Af hits zero somewhere in our
+      !    search interval and then sticks there for the rest of the interval. This requires more care to handle,
+      !    as it produces a discontinuity in dQ/dZ.
+      !
+      ! We identify and handle these three cases below.
+      ! In cases 2 and 3 our goal is to find how far we can go from Z(0) towards Z(3)
+      ! while dQ/dZ is continuous. In case 2 we can go all the way to Z(3).
+      ! In case 3 we stop just before Af first reaches zero.
+      !
+      ! At negative Y the final speed can vanish while the mean is still positive.
+      ! For example, at fixed Y suppose A(t) = max(0, 1 - 2*t) for 0 <= t <= 1.
+      ! A reaches zero halfway through the step, so Af = 0 but the area under A(t)
+      ! is (1/2)*(1/2)*1 = 1/4. Averaging over the whole step gives mean(A) = 1/4.
+      ! Heat transport in the first half still contributes to Q. Thus we may need
+      ! to search beyond Af = 0. While the mean is capped, A_flux is constant.
+      ! We therefore split the interval at the later of extinction and release of the cap.
+      bracket_tolerance = 1d-4
+      if (info%use_time_averaged_convective_flux) bracket_tolerance = 1d-12
+      lower_bound_Z = Z(0)%val
+      upper_bound_Z = Z(3)%val
+      call eval_Q(lower_bound_Z)
+      if (A_flux == 0d0) return  ! Means we're in case 1. Return the radiative Y.
+      Q_lb = Q%val
+      dQdZ_lb = Q%d1val1
+      ! If Af is already zero and the mean is below the cap, the split is at Z(0).
+      if (Af == 0d0 .and. A_flux < info%max_flux_amplitude) upper_bound_Z = lower_bound_Z
+      if (upper_bound_Z > lower_bound_Z) call eval_Q(upper_bound_Z)
+      dQdZ_ub = Q%d1val1
+      if (Af > 0d0 .or. A_flux >= info%max_flux_amplitude) then
+         ! In case 2, Af > 0 on the whole interval. We also use the whole
+         ! interval if the mean is still capped at Z(3).
+         lower_bound_Z = upper_bound_Z
+         dQdZ_lb = dQdZ_ub
+      end if
 
-         call compute_Q(info, Y, Q, Af)
-
-         ! Y < 0 so increasing Y means decreasing Z.
-         ! d(Af)/dY > 0 so d(Af)/dZ < 0.
-
-         if (Af > 0d0) then  ! Means we are at too-low Z.
-            lower_bound_Z = Z
+      ! Af(Y) is monotonic in Y for negative Y by construction.
+      ! In case 3 with the instantaneous flux we now identify the point where Af(Y) = 0.
+      ! Once we find that, we return a Y that is just slightly less negative so that Af > 0.
+      ! Y < 0 so increasing Y means decreasing Z.
+      ! d(Af)/dY > 0 so d(Af)/dZ < 0.
+      ! When bisecting for the mean, either Af > 0 or the cap still applies at
+      ! lower_bound_Z. At upper_bound_Z, Af = 0 and the mean is below the cap.
+      do iter = 1, max_iter
+         Zmid = (lower_bound_Z + upper_bound_Z)/2d0
+         if (Zmid == lower_bound_Z .or. Zmid == upper_bound_Z) exit
+         if (upper_bound_Z - lower_bound_Z < bracket_tolerance) then
+            if (info%use_time_averaged_convective_flux) exit
+            ! At extinction Q = L0*(radY - Y). This is nonpositive if radY is a root
+            ! and positive if Af(radY) > 0. If Q_lb has the opposite sign there is
+            ! still a root between lower_bound_Z and extinction, however close they are.
+            if (radiative_root .and. Q_lb <= 0d0) exit
+            if (.not. radiative_root .and. Q_lb >= 0d0) exit
+         end if
+         call eval_Q(Zmid)
+         if (Af > 0d0 .or. A_flux >= info%max_flux_amplitude) then
+            lower_bound_Z = Zmid
+            Q_lb = Q%val
+            dQdZ_lb = Q%d1val1
          else
-            upper_bound_Z = Z
-         end if
-
-         if (upper_bound_Z - lower_bound_Z < bracket_tolerance) then
-            ! We return the lower bound because this is guaranteed to have Af > 0 (just barely).
-            ! This is important for our later bisection of dQ/dZ, because we want the upper-Z end of
-            ! the domain we bisect to have dQ/dZ < 0, which means it has to capture the fact that d(Af)/dZ < 0.
-            Z = lower_bound_Z
-            call compute_Q(info, Y, Q, Af)
-            return
+            upper_bound_Z = Zmid
+            dQdZ_ub = Q%d1val1
          end if
       end do
 
-   end subroutine Af_bisection_search
+      ! In case 3 with the instantaneous flux, dQ/dZ = -L0*Y > 0 beyond extinction.
+      ! We return the lower bound because this is guaranteed to have Af > 0 (just barely).
+      ! This is important for our later bisection of dQ/dZ, because we want to know
+      ! whether d(Af)/dZ < 0 makes dQ/dZ negative just before extinction.
+      !
+      ! Q initially increases with Z. If it is decreasing at lower_bound_Z,
+      ! bisect to find the maximum. Otherwise the first interval extends to the split.
+      Z(1) = lower_bound_Z
+      Z(2) = lower_bound_Z
+      if (dQdZ_lb < 0d0) Z(1) = dQdZ_bisection_search(Z(0)%val, lower_bound_Z, maximum=.true.)
+
+      ! At a converged stellar state, Y must also match the temperature equation.
+      ! Since Y = -exp(Z), the first interval is on the less negative side of
+      ! Y = -exp(Z(1)). A more negative Y_structure can select a different root.
+      call eval_Q(Z(1)%val)
+      if (Q < 0d0) then
+         ! Q is still negative at the end of the first interval. It cannot
+         ! reach zero while decreasing. Only the last branch can have a root.
+         if (radiative_root) return
+         search_order(1) = 3
+      else
+         ! Without a structural constraint prefer the first root, closest to Y = 0.
+         search_order(1) = 1
+         ! Keep the other active interval in case the instantaneous search fails.
+         if (.not. info%use_time_averaged_convective_flux .and. Z(1) < Z(2)) search_order(2) = 2
+         if (.not. have_structure) return
+         if (Y_structure >= Y%val) return
+      end if
+
+      ! With the mean speed the third branch beyond Z(2) can also carry heat.
+      ! Only locate the minimum if we need one of the two remaining intervals.
+      ! Beyond extinction and release of the cap, (-Y)**2*dQ/d(-Y) increases.
+      ! This is (-Y)*dQ/dZ, so if dQ/dZ is negative here it can change sign only once.
+      if (info%use_time_averaged_convective_flux .and. dQdZ_ub < 0d0 .and. upper_bound_Z < Z(3)%val) &
+         Z(2) = dQdZ_bisection_search(upper_bound_Z, Z(3)%val, maximum=.false.)
+      ! If there is no decreasing branch, Z(1) and Z(2) coincide.
+      if (search_order(1) == 3 .or. Z(1) == Z(2)) return
+
+      ! Q decreases from Z(1) to Z(2). If the minimum is positive, only the first branch has a root.
+      call eval_Q(Z(2)%val)
+      if (Q > 0d0) return
+      ! Otherwise the second interval contains a root. For Y_structure < -exp(Z(2))
+      ! we prefer the third root unless it is radiative. In that case we already
+      ! checked that A_flux(Y_structure) > 0, so we want the second root.
+      if (Y_structure < Y%val .and. .not. radiative_root) then
+         search_order = [3, 0]
+      else if (info%use_time_averaged_convective_flux) then
+         search_order(1) = 2
+      else
+         search_order = [2, 1]
+      end if
+
+      contains
+
+      ! dY/dZ = Y. The sign of dQ/dZ distinguishes the rising and falling branches.
+      subroutine eval_Q(logY)
+         real(dp), intent(in) :: logY
+         Y = -exp(logY)
+         Y%d1val1 = Y%val
+         call compute_Q(info, Y, Q, Af, A_flux)
+      end subroutine eval_Q
+
+      !> This routine performs a bisection search for dQ/dZ=0 with Y < 0.
+      !! At a maximum of Q the slope changes from positive to negative.
+      !! At a minimum the signs are reversed.
+      !! The search continues until the domain is narrowed to less than a width of
+      !! bracket_tolerance, or until max_iter iterations have been taken.
+      real(dp) function dQdZ_bisection_search(lower_bound_Z_in, upper_bound_Z_in, maximum) result(root)
+         real(dp), intent(in) :: lower_bound_Z_in, upper_bound_Z_in
+         logical, intent(in) :: maximum
+         real(dp) :: Zlb, Zub
+         integer :: i
+
+         Zlb = lower_bound_Z_in
+         Zub = upper_bound_Z_in
+         do i = 1, max_iter
+            root = (Zlb + Zub)/2d0
+            call eval_Q(root)
+            if (info%report) write(*,*) 'Bisecting dQdZ. Z, dQdZ, Z_lb, Z_ub', root, Q%d1val1, Zlb, Zub
+            if (Q%d1val1 == 0d0) return
+            if ((Q%d1val1 > 0d0) .eqv. maximum) then
+               Zlb = root
+            else
+               Zub = root
+            end if
+            if (Zub - Zlb < bracket_tolerance) exit
+         end do
+         root = (Zlb + Zub)/2d0
+      end function dQdZ_bisection_search
+   end subroutine negative_Y_brackets
 
    !> Computes the hyperbolic tangent of x in a way that is numerically safe.
    !!

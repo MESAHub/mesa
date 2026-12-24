@@ -63,19 +63,14 @@ contains
       logical, intent(in), optional :: have_structure_constraint
       type(auto_diff_real_star_order1), intent(out), optional :: mlt_vc_eff
 
-      logical :: Y_is_positive, use_radY
-      type(auto_diff_real_tdc) :: Af, A_flux, Af_structure, Y, Y0, Y1, Z0, Z1, radY
-      type(auto_diff_real_tdc) :: first_Zlb, first_Zub, next_Zlb, next_Zub
+      logical :: Y_is_positive
+      type(auto_diff_real_tdc) :: Af, A_flux, Y, Z0, Z(0:3), radY
       type(auto_diff_real_tdc) :: Q, Q0
-      logical :: has_root, prefer_radiative_root, use_structure_constraint
-      integer :: iter
+      integer :: iter, branch, search_order(2)
       include 'formats'
 
       ierr = 0
       tdc_num_iters = 0
-      use_structure_constraint = present(Y_structure)
-      if (present(have_structure_constraint)) &
-         use_structure_constraint = use_structure_constraint .and. have_structure_constraint
       if (info%Lambda <= 0d0 .or. info%dt <= 0d0) then
          call mesa_error(__FILE__,__LINE__,'bad call to TDC get_TDC_solution')
       end if
@@ -114,155 +109,38 @@ contains
          if (ierr /= 0) return
          Y = convert(Y_face)
          if (info%report) write(*,*) 'Y is positive, Y=',Y_face%val
-      else if (info%use_time_averaged_convective_flux) then
-         ! At negative Y the final speed can vanish while the mean is still positive.
-         radY = Q0/info%L0
-         first_Zlb = Zlb
-         first_Zub = Zub
-         call averaged_flux_bracket(info, radY, Y_structure, use_structure_constraint, &
-            first_Zlb, first_Zub, use_radY)
-         if (use_radY) then
-            Y = radY
-         else
-            call bracket_plus_Newton_search(info, scale, Y_is_positive, first_Zlb, first_Zub, Y_face, Af, tdc_num_iters, &
-               0d0, ierr)
-            if (ierr /= 0) return
-            Y = convert(Y_face)
-         end if
       else
          if (info%report) write(*,*) 'Y is negative.'
          ! If Y < 0 then Q(Y) is not guaranteed to be monotone, so we have to be more careful.
-         ! One root we could have is the radiative solution (with Af==0), given by
-         radY = (info%L - info%L0 * info%gradL) / info%L0
-         call compute_Q(info, radY, Q, Af)
-         prefer_radiative_root = .false.
-         if (use_structure_constraint) then
-            if (.not. is_bad(Y_structure) .and. Y_structure < 0d0) then
-               Y = Y_structure
-               call compute_Q(info, Y, Q, Af_structure)
-               prefer_radiative_root = Af == 0d0 .and. Af_structure == 0d0
-            end if
-         end if
+         ! One root we could have is the radiative solution (with A_flux==0), given by
+         radY = Q0/info%L0
 
-         ! Shear can drive turbulence even when the starting amplitude is zero.
-         ! A radiative shortcut requires zero final amplitude at that root.
-         use_radY = info%A0 < 1d-10 .and. Af == 0d0
-         if (use_radY .or. prefer_radiative_root) then
+         ! As Z = ln(-Y) increases, Q can first increase, then decrease, then increase again.
+         ! We divide the search into these monotone intervals, with interval i running
+         ! from Z(i-1) to Z(i). When available, Y_structure tells us which to try first.
+         ! We put that interval in search_order(1), or zero if we can use radY directly.
+         Z(0) = Zlb
+         Z(3) = Zub
+         call negative_Y_brackets(info, radY, Y_structure, have_structure_constraint, Z, search_order)
+         if (search_order(1) == 0) then
             Y = radY
-            if (info%report) write(*,*) 'Af(radY) == 0, Y=',Y%val
+            if (info%report) write(*,*) 'A_flux(radY) == 0, Y=',Y%val
          else
-            ! Otherwise, we keep going.
-
-            ! We divide the possible functions Af(Z) into three classes:
-            ! 1. Af(lower_bound_Z) == 0. In this case Af is zero over the whole interval, because d(Af)/dZ <= 0.
-            !    This means that the system becomes radiative instantly, so we just return the radiative answer.
-            ! 2. Af(upper_bound_Z) > 0. In this case Af is non-zero over the whole interval, so there is no discontinuity
-            !    in dQ/dZ, and we can proceed to bisect to search for a root in dQ/dZ.
-            ! 3. Af(upper_bound_Z) == 0 and Af(lower_bound_Z) > 0. In this case Af hits zero somewhere in our
-            !    search interval and then sticks there for the rest of the interval. This requires more care to handle,
-            !    as it produces a discontinuity in dQ/dZ.
-            !
-            ! We identify and handle these three cases below.
-            ! In cases 2 and 3 our goal is to approximate the greatest Z0 such that dQ/dZ is continuous on [Zlb,Z0] and
-            ! Z0 <= Zub. The continuity requirement is equivalent to Af(Z0) > 0, and the 'approximate the greatest'
-            ! requirement means that Z0 is near the point where Af(Z) first equals 0.
-
-            Y0 = set_Y(.false., Zlb)
-            call compute_Q(info, Y0, Q, Af)
-            if (Af == 0) then
-               ! Means we're in case 1. Return the radiative Y.
-               Y = radY
-               if (info%report) write(*,*) 'Case 1: Af(Zlb) == 0, Y=radY=',Y%val
-            else
-               Y0 = set_Y(.false., Zub)
-               call compute_Q(info, Y0, Q, Af)
-               if (Af > 0) then
-                  ! Means we're in case 2. Af > 0 on the whole interval, so dQ/dZ is continuous on the whole interval,
-                  ! so return Z0 = Zub.
-                  Z0 = Zub
-                  if (info%report) write(*,*) 'Case 1: Af(Zub) > 0, Z0=',Z0%val
-               else
-                  ! Means we're in case 3.
-
-                  ! We now identify the point where Af(Y) = 0.
-                  ! Once we find that, we return a Y that is just slightly less negative so that Af > 0.
-                  ! Call this Y0, corresponding to Z0.
-                  ! This is important for our later bisection of dQ/dZ, because we want the upper-Z end of
-                  ! the domain we bisect to have dQ/dZ < 0, which means it has to capture the fact that d(Af)/dZ < 0,
-                  ! and so the Z we return has to be on the positive-Af side of the discontinuity in dQdZ.
-                  call Af_bisection_search(info, Zlb, Zub, Z0, Af, ierr)
-
-                  ! ierr /= 0 should be impossible, because we checked the necessary conditions
-                  ! for the bisection search above. Nonetheless, bugs can crop up, so we leave this
-                  ! check in here and leave the checks in Af_bisection_search.
-                  if (ierr /= 0) return
-                  Y0 = set_Y(.false., Z0)
-                  call compute_Q(info, Y0, Q, Af)
-                  if (info%report) write(*,*) 'Bisected Af. Y0=',Y0%val,'Af(Y0)=',Af%val
-               end if
-
-               ! If we're still here it means we were in either case 2 or case 3.
-               ! In either case, we now need to do a search for where dQ/dZ == 0
-               ! over the interval [Y0,0] (equivalently from Z=lower_bound to Z=Z0).
-               call dQdZ_bisection_search(info, Zlb, Z0, Z1, has_root)
-               if (has_root) then
-                  Y1 = set_Y(.false., Z1)
-                  if (info%report) write(*,*) 'Bisected dQdZ, found root, ',Y1%val
-                  call compute_Q(info, Y1, Q, Af)
-                  if (Q < 0) then  ! Means there are no roots with Af > 0.
-                     if (info%report) write(*,*) 'Root has Q<0, Q=',Q%val,'Y=',radY%val
-                     Y = radY
-                  else
-                     if (info%report) write(*,*) 'Root has Q>0. Q(Y1)=',Q%val
-                     ! At a converged stellar state, Y must also match the
-                     ! temperature equation. Its gradient can lie on either
-                     ! active branch, separated by the extremum at Y1.
-                     first_Zlb = Zlb
-                     first_Zub = Z1
-                     next_Zlb = Z1
-                     next_Zub = Z0
-                     if (use_structure_constraint) then
-                        if (.not. is_bad(Y_structure) .and. Y_structure < Y1%val) then
-                           first_Zlb = Z1
-                           first_Zub = Z0
-                           next_Zlb = Zlb
-                           next_Zub = Z1
-                        end if
-                     end if
-                     if (info%report) write(*,*) 'Searching from Y=',-exp(first_Zlb%val),'to Y=',-exp(first_Zub%val)
-                     call bracket_plus_Newton_search(info, scale, Y_is_positive, first_Zlb, first_Zub, &
-                        Y_face, Af, tdc_num_iters, &
-                        0d0, ierr)
-                     Y = convert(Y_face)
-                     if (info%report) write(*,*) 'ierr',ierr, tdc_num_iters
-                     if (ierr /= 0) then
-                        if (info%report) write(*,*) 'No root found. Searching from Y=',-exp(next_Zlb%val),'to Y=',-exp(next_Zub%val)
-                        ! The other active branch may be the only one with a root.
-                        call bracket_plus_Newton_search(info, scale, Y_is_positive, next_Zlb, next_Zub, &
-                           Y_face, Af, tdc_num_iters, &
-                           0d0, ierr)
-                        Y = convert(Y_face)
-                     end if
-                     if (info%report) write(*,*) 'Y=',Y%val
-                  end if
-               else
-                  if (info%report) write(*,*) 'Bisected dQdZ, no root found.'
-                  call compute_Q(info, Y0, Q, Af)
-                  if (Q > 0) then  ! Means there's a root in [Y0,0] so we bracket search from [lower_bound,Z0]
-                     call bracket_plus_Newton_search(info, scale, Y_is_positive, Zlb, Z0, Y_face, Af, tdc_num_iters, &
-                        0d0, ierr)
-                     Y = convert(Y_face)
-                     if (info%report) write(*,*) 'Q(Y0) > 0, bisected and found Y=',Y%val
-                  else  ! Means there's no root in [Y0,0] so the only root is radY.
-                     if (info%report) write(*,*) 'Q(Y0) < 0, Y=',radY%val
-                     Y = radY
-                  end if
-               end if
-            end if
+            ! For the instantaneous flux, search_order(2) lets us try the other
+            ! active branch if the first search fails. For the mean we search only once.
+            do iter = 1, size(search_order)
+               branch = search_order(iter)
+               if (branch == 0) exit
+               if (info%report) write(*,*) 'Searching from Y=',-exp(Z(branch-1)%val),'to Y=',-exp(Z(branch)%val)
+               call bracket_plus_Newton_search(info, scale, Y_is_positive, Z(branch-1), Z(branch), &
+                  Y_face, Af, tdc_num_iters, 0d0, ierr)
+               if (ierr == 0) exit
+            end do
+            if (ierr /= 0) return
+            Y = convert(Y_face)
+            if (info%report) write(*,*) 'Y=',Y%val
          end if
       end if
-
-      if (ierr /= 0) return
 
       ! Process Y into the various outputs.
       ! Differentiate the averaged luminosity equation at fixed Y. This
@@ -287,84 +165,6 @@ contains
 
    end subroutine get_TDC_solution
 
-
-   subroutine averaged_flux_bracket(info, radY, Y_structure, use_structure_constraint, Zlb, Zub, use_radY)
-      type(tdc_info), intent(in) :: info
-      type(auto_diff_real_tdc), intent(in) :: radY
-      real(dp), intent(in), optional :: Y_structure
-      logical, intent(in) :: use_structure_constraint
-      type(auto_diff_real_tdc), intent(inout) :: Zlb, Zub
-      logical, intent(out) :: use_radY
-      type(auto_diff_real_tdc) :: Y, Q, Af, A_flux
-      real(dp) :: lo, hi, z
-      integer :: target, branch, iter
-      logical :: have_lo, have_hi, move_lo
-
-      ! With buoyancy and damping alone, -Y*mean(A) increases with -Y.
-      use_radY = info%A0 == 0d0 .and. info%Eq_div_w <= 0d0
-      if (use_radY .or. (info%Eq_div_w <= 0d0 .and. info%TDC_alpha_Pt*info%dV >= 0d0)) return
-
-      ! All roots have radY <= Y < 0. If turbulence survives at radY,
-      ! Q is concave in -Y throughout this interval and has one root.
-      call compute_Q(info, radY, Q, Af, A_flux)
-      if (Af > 0d0 .or. A_flux >= info%max_flux_amplitude) return
-      use_radY = A_flux == 0d0
-      target = 1
-      if (use_structure_constraint) then
-         if (.not. is_bad(Y_structure) .and. Y_structure < 0d0) then
-            Y = Y_structure
-            Y%d1val1 = Y%val
-            call compute_Q(info, Y, Q, Af, A_flux)
-            use_radY = use_radY .and. A_flux == 0d0
-            target = flux_branch()
-         end if
-      end if
-      if (use_radY) return
-
-      ! In order of increasing Z = ln(-Y), Q can rise, fall, then rise
-      ! again. Isolate the branch selected by the temperature equation.
-      ! If it has no root, the full interval contains just one root.
-      lo = Zlb%val
-      hi = Zub%val
-      have_lo = target == 1
-      have_hi = target == 3
-      do iter = 1, 60
-         z = 0.5d0*(lo + hi)
-         if (z == lo .or. z == hi) return
-         Y = -exp(z)
-         Y%d1val1 = Y%val
-         call compute_Q(info, Y, Q, Af, A_flux)
-         branch = flux_branch()
-         move_lo = branch < target
-         if (branch == target) move_lo = merge(Q > 0d0, Q < 0d0, target == 2)
-         if (move_lo) then
-            lo = z
-            have_lo = branch == target
-         else
-            hi = z
-            have_hi = branch == target
-         end if
-         if (have_lo .and. have_hi) then
-            Zlb = lo
-            Zub = hi
-            return
-         end if
-      end do
-
-      contains
-
-      integer function flux_branch()
-         ! The slope can decrease until both extinction and release of
-         ! the speed cap. Thereafter (-Y)**2*dQ/d(-Y) increases.
-         if (Q%d1val1 < 0d0) then
-            flux_branch = 2
-         else if (Af > 0d0 .or. A_flux >= info%max_flux_amplitude) then
-            flux_branch = 1
-         else
-            flux_branch = 3
-         end if
-      end function flux_branch
-   end subroutine averaged_flux_bracket
 
    !> Performs a bracket search for the solution to Q=0 over
    !! a domain in which Q is guaranteed to be monotone. Then

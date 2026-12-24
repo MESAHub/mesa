@@ -544,15 +544,35 @@ contains
          end if
       end do
 
+      ! With x = -Y and Af = max(0, 2 - x/2), the two active roots of
+      ! x*(1 + Af) = 4.375 are 2.5 and 3.5. The third root is radiative.
+      info%Eq_div_w = 0d0
+      info%A0 = 2d0
+      call check_TDC_root(info, Zlb, Zub, -4.375d0, -2.5d0, 0.75d0, 2d0)
+      call check_TDC_root(info, Zlb, Zub, -4.375d0, -3.5d0, 0.25d0, -2d0, -3.6d0)
+      call check_TDC_root(info, Zlb, Zub, -4.375d0, -4.375d0, 0d0, 1d0, -4.25d0)
+      ! The branch selected by the temperature equation may have no root.
+      call check_TDC_root(info, Zlb, Zub, -3.375d0, -1.5d0, 1.25d0, 2d0/3d0, -3.6d0)
+      call check_TDC_root(info, Zlb, Zub, -5d0, -5d0, 0d0, 1d0, -2.5d0)
+
+      ! The far active root can be within the bisection tolerance of Af = 0.
+      x = 4d0 - 1d-5
+      call check_TDC_root(info, Zlb, Zub, -x*(3d0 - x/2d0), -x, 2d0 - x/2d0, 1d0/(3d0 - x), -3.9d0)
+
+      ! Preserve the radiative shortcut for negligible initial speed, even with shear.
+      info%A0 = 5d-11
+      info%Eq_div_w = 4d0
+      call check_TDC_root(info, Zlb, Zub, -4.375d0, -4.375d0, 0d0, 1d0, -2.5d0)
+
       ! For dt = 1, A = max(0, A0 + Y*t/2). Only the heat flux uses the mean.
       info%use_time_averaged_convective_flux = .true.
       info%Eq_div_w = 0d0
       info%A0 = 1d0
-      call check_TDC_averaged_root(info, Zlb, Zub, -5d0, -4d0, 0d0, 1d0)
-      call check_TDC_averaged_root(info, Zlb, Zub, -1.75d0, -1d0, 0.5d0, 2d0/3d0)
-      call check_TDC_averaged_root(info, Zlb, Zub, 0d0, 0d0, 1d0, 0.5d0)
+      call check_TDC_root(info, Zlb, Zub, -5d0, -4d0, 0d0, 1d0)
+      call check_TDC_root(info, Zlb, Zub, -1.75d0, -1d0, 0.5d0, 2d0/3d0)
+      call check_TDC_root(info, Zlb, Zub, 0d0, 0d0, 1d0, 0.5d0)
       info%A0 = 0d0
-      call check_TDC_averaged_root(info, Zlb, Zub, 3d0, 2d0, 1d0, 0.5d0)
+      call check_TDC_root(info, Zlb, Zub, 3d0, 2d0, 1d0, 0.5d0)
 
       ! With Gamma = 1 and Y = 4 the limiter saturates. Radiative damping
       ! gives A' = sqrt(2/3)/2 - ln(2)*A, independent of Y near this root.
@@ -562,7 +582,7 @@ contains
       info%TDC_alpha_R = sqrt(ln2/(24d0*boltz_sigma))
       expected_Af = sqrt_2_div_3/(4d0*ln2)
       mean_A = expected_Af*(2d0 - 1d0/ln2)
-      call check_TDC_averaged_root(info, Zlb, Zub, 4d0 + 2d0*mean_A, 4d0, expected_Af, 1d0/(1d0 + mean_A/2d0))
+      call check_TDC_root(info, Zlb, Zub, 4d0 + 2d0*mean_A, 4d0, expected_Af, 1d0/(1d0 + mean_A/2d0))
       info%include_mlt_corr_to_TDC = .false.
       info%use_TDC_enthalpy_flux_limiter = .false.
       info%TDC_alpha_R = 0d0
@@ -570,12 +590,12 @@ contains
       ! At Y = 0, A = max(0, 1 - 2*t). The flux vanishes but its derivative uses mean(A) = 1/4.
       info%A0 = 1d0
       info%Eq_div_w = -4d0
-      call check_TDC_averaged_root(info, Zlb, Zub, 0d0, 0d0, 0d0, 0.8d0)
+      call check_TDC_root(info, Zlb, Zub, 0d0, 0d0, 0d0, 0.8d0)
 
       ! At Y = -2, A = tan(pi/4 - t) until extinction, giving mean(A) = ln(2)/2.
       info%Eq_div_w = 0d0
       info%TDC_alpha_D = 0.75d0/sqrt_2_div_3
-      call check_TDC_averaged_root(info, Zlb, Zub, -2d0 - ln2, -2d0, 0d0, 1d0/(0.75d0 + ln2/2d0))
+      call check_TDC_root(info, Zlb, Zub, -2d0 - ln2, -2d0, 0d0, 1d0/(0.75d0 + ln2/2d0))
 
       ! With shear and x = -Y, -L = x*(1 + max(0, 4-x)/2). Both active roots
       ! and the radiative root must be accessible from the temperature equation.
@@ -589,7 +609,7 @@ contains
          expected_Af = max(0d0, 4d0 - x)
          dY_dL = 1d0
          if (expected_Af > 0d0) dY_dL = 1d0/(3d0 - x)
-         call check_TDC_averaged_root(info, Zlb, Zub, -4.2d0, -x, expected_Af, dY_dL, -0.99d0*x)
+         call check_TDC_root(info, Zlb, Zub, -4.2d0, -x, expected_Af, dY_dL, -0.99d0*x)
       end do
 
       ! In units of the timestep, compression gives A' = ln(2)*A - x.
@@ -620,13 +640,19 @@ contains
                dmean_dx = 0d0
             end if
             dY_dL = 1d0/(1d0 + 16d0*(mean_A + x*dmean_dx))
-            call check_TDC_averaged_root(info, Zlb, Zub, -13d0, -x, expected_Af, dY_dL, -0.99d0*x)
+            call check_TDC_root(info, Zlb, Zub, -13d0, -x, expected_Af, dY_dL, -0.99d0*x)
          end do
       end do
+
+      ! Without a temperature constraint the first root is preferred.
+      ! Reducing the cap from 0.45 to 0.40 leaves only the root beyond the minimum.
+      call check_TDC_root(info, Zlb, Zub, -13d0, -65d0/41d0, 0d0, 5d0/41d0)
+      info%max_flux_amplitude = 0.4d0
+      call check_TDC_root(info, Zlb, Zub, -13d0, -compression_x(3), 0d0, 1.478650040420534d0)
    end subroutine check_TDC_zero_start
 
 
-   subroutine check_TDC_averaged_root(info, Zlb, Zub, L, expected_Y, expected_Af, dY_dL, Y_structure)
+   subroutine check_TDC_root(info, Zlb, Zub, L, expected_Y, expected_Af, dY_dL, Y_structure)
       use tdc, only: get_TDC_solution
       use tdc_support, only: tdc_info, compute_Q, convert
       use utils_lib, only: is_bad
@@ -642,10 +668,10 @@ contains
       info%L%d1Array(1) = 1d0
       call get_TDC_solution(info, 1d0, Zlb, Zub, conv_vel, Y_face, tdc_num_iters, 0d0, ierr, Y_structure, &
          mlt_vc_eff=mlt_vc_eff)
-      if (ierr /= 0) call mesa_error(__FILE__, __LINE__, 'Time-averaged TDC solve failed')
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__, 'TDC solve failed')
       if (is_bad(Y_face%val) .or. is_bad(conv_vel%val) .or. &
             abs(Y_face%val - expected_Y) > 1d-7 .or. abs(conv_vel%val/sqrt_2_div_3 - expected_Af) > 1d-7) &
-         call mesa_error(__FILE__, __LINE__, 'Incorrect time-averaged TDC root or final velocity')
+         call mesa_error(__FILE__, __LINE__, 'Incorrect TDC root or final velocity')
       call compute_Q(info, convert(Y_face), Q, Af, A_flux)
       if (is_bad(mlt_vc_eff%val) .or. any(is_bad(mlt_vc_eff%d1Array)) .or. &
             abs(mlt_vc_eff%val - sqrt_2_div_3*A_flux%val) > 1d-12 .or. &
@@ -653,8 +679,8 @@ contains
          call mesa_error(__FILE__, __LINE__, 'Incorrect effective TDC velocity or partials')
       if (is_bad(Q%val) .or. any(is_bad(Q%d1Array)) .or. abs(Q%val) > 1d-7 .or. maxval(abs(Q%d1Array)) > 1d-6 .or. &
             abs(Y_face%d1Array(1) - dY_dL) > 1d-6) &
-         call mesa_error(__FILE__, __LINE__, 'Time-averaged TDC luminosity or partials failed')
-   end subroutine check_TDC_averaged_root
+         call mesa_error(__FILE__, __LINE__, 'TDC luminosity or partials failed')
+   end subroutine check_TDC_root
 
 
    subroutine check_TDC_degenerate()
