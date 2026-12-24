@@ -228,6 +228,7 @@ module turb
       end if
 
       ! Unpack output
+      if (info%c0 == 0d0) vc_eff = 0d0
       if (vc_eff == 0d0) then
          ! Avoid cancellation when a stabilizing composition gradient makes
          ! Y_face and gradL large compared with the radiative gradient.
@@ -236,7 +237,6 @@ module turb
       else
          gradT = Y_face + gradL
       end if
-      if (info%c0 == 0d0) vc_eff = 0d0
       if (present(mlt_vc_eff)) mlt_vc_eff = vc_eff
       D = conv_vel*Lambda/3d0     ! diffusion coefficient [cm^2/sec]
       if (conv_vel > 0d0) then
