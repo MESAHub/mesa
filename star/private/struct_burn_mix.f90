@@ -34,7 +34,7 @@
          use mix_info, only: get_convection_sigmas
          use rates_def, only: num_rvs
          use hydro_vars, only: set_vars_if_needed
-         use star_utils, only: start_time, update_time
+         use star_utils, only: start_time, update_time, rotation_dm
 
          type (star_info), pointer :: s
          logical, intent(in) :: skip_global_corr_coeff_limit
@@ -151,10 +151,11 @@
          if (s% j_rot_flag) then
             s% xh(s% i_j_rot,:s% nz) = s% j_rot(:s% nz)
             s% j_rot_start(:s% nz) = s% j_rot(:s% nz)
+            s% total_abs_angular_momentum = 0d0
             do k=1, s% nz
                s% i_rot_start(k) = s% i_rot(k)% val
+               s% total_abs_angular_momentum = s% total_abs_angular_momentum + rotation_dm(s,k)*abs(s% j_rot(k))
             end do
-            s% total_abs_angular_momentum = dot_product(abs(s% j_rot(:s% nz)),s% dm_bar(:s% nz))
          end if
 
          call save_start_values(s, ierr)

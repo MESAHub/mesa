@@ -44,6 +44,7 @@
       public :: set_qs
       public :: set_m_and_dm
       public :: set_dm_bar
+      public :: rotation_weight, rotation_dm
       public :: set_rmid
       public :: get_r_from_xh
       public :: get_r_and_lnr_from_xh
@@ -1870,11 +1871,52 @@
       end function eval_min_cell_collapse_time
 
 
+      real(dp) function rotation_weight(s, k, dm) result(a)
+         ! Outer face weight for a shell of mass dm ending at the inner edge of cell k.
+         ! Integrate j linear in m^(2/3), as for uniform rotation near the center.
+         type (star_info), pointer :: s
+         integer, intent(in) :: k
+         real(dp), intent(in) :: dm
+         real(dp) :: mi, x
+
+         if (k < s% nz) then
+            mi = s% m(k+1)
+         else if (s% R_center > 0d0) then
+            ! A finite inner boundary has no separate j_rot. Extend j across the last cell.
+            a = 1d0
+            return
+         else
+            mi = s% M_center
+         end if
+         x = pow(mi/(mi+dm),one_third)
+         a = (3d0 + x*(6d0 + x*(4d0 + 2d0*x)))/(5d0*(1d0+x)*(1d0+x+x*x))
+      end function rotation_weight
+
+
+      real(dp) function rotation_dm(s, k) result(dm)
+         type (star_info), pointer :: s
+         integer, intent(in) :: k
+
+         if (.not. s% use_split_merge_amr) then
+            dm = s% dm_bar(k)
+            return
+         end if
+         dm = s% dm(k)*rotation_weight(s,k,s% dm(k))
+         if (k > 1) dm = dm + s% dm(k-1)*(1d0-rotation_weight(s,k-1,s% dm(k-1)))
+      end function rotation_dm
+
+
       real(dp) function total_angular_momentum(s) result(J)
          type (star_info), pointer :: s
+         integer :: k
          include 'formats'
          if (.not. s% rotation_flag) then
             J = 0
+         else if (s% use_split_merge_amr) then
+            J = 0d0
+            do k = 1, s% nz
+               J = J + rotation_dm(s,k)*s% j_rot(k)
+            end do
          else
             J = dot_product(s% dm_bar(1:s% nz), s% j_rot(1:s% nz))
          end if
@@ -2380,7 +2422,7 @@
       real(dp) function cell_specific_rotational_energy(s,k)
          type (star_info), pointer :: s
          integer, intent(in) :: k
-         real(dp) :: e_00, e_p1
+         real(dp) :: e_00, e_p1, a
          e_00 = s% i_rot(k)% val*s% omega(k)*s% omega(k)
          if (k < s% nz) then
             e_p1 = s% i_rot(k+1)% val*s% omega(k+1)*s% omega(k+1)
@@ -2388,7 +2430,9 @@
             e_p1 = 0
          end if
          ! Average the specific rotational kinetic energies on the two faces.
-         cell_specific_rotational_energy = 0.25d0*(e_p1 + e_00)
+         a = 0.5d0
+         if (s% use_split_merge_amr) a = rotation_weight(s,k,s% dm(k))
+         cell_specific_rotational_energy = 0.5d0*(a*e_00 + (1d0-a)*e_p1)
       end function cell_specific_rotational_energy
 
 

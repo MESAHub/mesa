@@ -2054,7 +2054,7 @@ contains
             if(s% rotation_flag) then
                val = 0d0
                do k = 1, s% nz
-                  val = val + s% dm_bar(k) * s%i_rot(k)% val
+                  val = val + rotation_dm(s,k)*s% i_rot(k)% val
                end do
             end if
          case(h_surf_avg_j_rot)

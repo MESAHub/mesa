@@ -30,7 +30,7 @@
       contains
 
       integer function do_solve_omega_mix(s, dt_total)
-         use star_utils, only: start_time, update_time, total_angular_momentum
+         use star_utils, only: start_time, update_time, total_angular_momentum, rotation_dm
          use mix_info, only: update_rotation_mixing_info
          use hydro_rotation, only: get_rotation_sigmas, set_omega, set_i_rot
 
@@ -44,7 +44,7 @@
          real(qp) :: remaining_time, total_time, time, dt, &
             J_tot0, J_tot1, max_del, avg_del, &
             tol_correction_max, tol_correction_norm
-         real(dp) :: total
+         real(dp) :: total, dm_rot(s% nz)
          real(dp), pointer, dimension(:) :: am_sig_omega, am_sig_j
          real(qp), pointer, dimension(:) :: du, d, dl, x, b, bp, vp, xp, dX, X_0, X_1, rhs, del
          logical :: okay, recalc_mixing_info_each_substep
@@ -106,6 +106,17 @@
          end if
 
          J_tot0 = total_angular_momentum(s)
+
+         ! The face masses are constant during the mixing substeps.
+         if (s% use_split_merge_amr) then
+            do k = 1, nz
+               dm_rot(k) = rotation_dm(s,k)
+            end do
+         else
+            dm_rot(1) = 0.5d0*s% dm(1)
+            dm_rot(2:nz) = 0.5d0*(s% dm(1:nz-1) + s% dm(2:nz))
+            dm_rot(nz) = 0.5d0*s% dm(nz-1) + s% dm(nz)
+         end if
 
          okay = .true.
          do k=1,nz
@@ -448,6 +459,7 @@
 
             do k = 1, nz
 
+               dmbar = dm_rot(k)
                omega = s% omega(k)
                irot = s% i_rot(k)% val
 
@@ -474,12 +486,6 @@
 
                if (k > 1) then
 
-                  if (k < nz) then
-                     dmbar = 0.5d0*(s% dm(k-1) + s% dm(k))
-                  else
-                     dmbar = 0.5d0*s% dm(k-1) + s% dm(k)
-                  end if
-
                   irot_mid_m1 = 0.5d0*(s% i_rot(k-1)% val + irot)
                   am_sig_omega_m1 = s% am_sig_omega(k-1) + s% am_sig_j(k-1)
                   c_omega_m1 = am_sig_omega_m1*irot_mid_m1
@@ -492,7 +498,6 @@
 
                else
 
-                  dmbar = 0.5d0*s% dm(k)
                   c_omega_m1 = 0
                   delm1_omega = 0
                   c_irot_m1 = 0
@@ -544,6 +549,7 @@
 
             do k = 1, nz
 
+               dmbar = dm_rot(k)
                omega = s% omega(k)
                irot = s% i_rot(k)% val
 
@@ -574,12 +580,6 @@
 
                if (k > 1) then
 
-                  if (k < nz) then
-                     dmbar = 0.5d0*(s% dm(k-1) + s% dm(k))
-                  else
-                     dmbar = 0.5d0*s% dm(k-1) + s% dm(k)
-                  end if
-
                   irot_mid_m1 = 0.5d0*(s% i_rot(k-1)% val + irot)
                   am_sig_omega_m1 = s% am_sig_omega(k-1) + s% am_sig_j(k-1)
                   c_omega_m1 = am_sig_omega_m1*irot_mid_m1
@@ -594,7 +594,6 @@
 
                else
 
-                  dmbar = 0.5d0*s% dm(k)
                   c_omega_m1 = 0
                   delm1_omega = 0
                   c_irot_m1 = 0

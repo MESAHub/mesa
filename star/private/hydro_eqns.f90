@@ -21,7 +21,7 @@
 
       use star_private_def
       use const_def, only: dp, pi, ln10, two_thirds, crad
-      use star_utils, only: em1, e00, ep1
+      use star_utils, only: em1, e00, ep1, rotation_dm
       use utils_lib, only: mesa_error, is_bad
       use auto_diff
       use auto_diff_support
@@ -714,7 +714,7 @@
          end if
 
          djrot_dt = (jrot00-s% j_rot_start(k))/s% dt
-         flux_diff = (Fm1-F00)/s% dm_bar(k)
+         flux_diff = (Fm1-F00)/rotation_dm(s,k)
 
          resid_ad = (djrot_dt+flux_diff-s% extra_jdot(k))/scale
 

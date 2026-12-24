@@ -25,7 +25,7 @@
       use math_lib, only: log1p
       use utils_lib
       use auto_diff_support
-      use star_utils, only: superad_history_integral
+      use star_utils, only: superad_history_integral, rotation_weight, rotation_dm
 
       implicit none
 
@@ -42,8 +42,8 @@
          use star_utils, only: total_angular_momentum, set_dm_bar
 
          type (star_info), pointer :: s
-         real(dp) :: old_J, new_J
-         integer :: ierr
+         real(dp) :: old_J, new_J, abs_J
+         integer :: ierr, k
 
          include 'formats'
 
@@ -69,7 +69,11 @@
          if (s% rotation_flag) then
             new_J = total_angular_momentum(s)
             ! Oppositely rotating shells can have zero net angular momentum.
-            if (abs(old_J-new_J) > 1d-14*dot_product(s% dm_bar(1:s% nz), abs(s% j_rot(1:s% nz)))) then
+            abs_J = 0d0
+            do k = 1, s% nz
+               abs_J = abs_J + rotation_dm(s,k)*abs(s% j_rot(k))
+            end do
+            if (abs(old_J-new_J) > 1d-14*abs_J) then
                write(*,*) "Error in angular momentum conservation from amr split merge"
                s% result_reason = adjust_mesh_failed
                s% termination_code = t_adjust_mesh_failed
@@ -923,6 +927,20 @@
       end subroutine select_merge_pair
 
 
+      subroutine rotation_pair(s, i, mid_weight, from_outer)
+         ! The new face takes mass from the two original faces. Use the same
+         ! weights for splitting, merging and the change in rotational energy.
+         type (star_info), pointer :: s
+         integer, intent(in) :: i
+         real(dp), intent(out) :: mid_weight, from_outer
+         real(dp) :: dm
+
+         dm = s% dm(i) + s% dm(i+1)
+         mid_weight = rotation_dm(s,i+1)
+         from_outer = dm*rotation_weight(s,i+1,dm) - s% dm(i)*rotation_weight(s,i,s% dm(i))
+      end subroutine rotation_pair
+
+
       subroutine do_merge(s, i_merge, species, new_xa, bypass_repeated_remesh, ierr)
          use mesh_adjust, only: set_lnT_for_energy
          use star_utils, only: set_rmid
@@ -940,9 +958,8 @@
             cell_ie, cell_etrb, &
             Esum_i, KE_i, PE_i, IE_i, Etrb_i, &
             Esum_ip, KE_ip, PE_ip, IE_ip, Etrb_ip, &
-            j_rot_new, j_rot_p1_new, J_old, &
-            dmbar_old, dmbar_p1_old, dmbar_p2_old, &
-            dmbar_new, dmbar_p1_new
+            j_rot_new, j_rot_p1_new, mid_weight, from_outer, delta_J, &
+            dmbar_new, dmbar_p1_new, ratio, dj
          include 'formats'
 
          ierr = 0
@@ -970,51 +987,22 @@
          j_rot_new = 0d0
          j_rot_p1_new = 0d0
          if (s% rotation_flag) then
-            ! Conserve angular momentum here. The local energy correction includes
-            ! the change in rotational energy when include_rotation_in_total_energy is true.
-            if (i==1) then
-               dmbar_old = 0.5d0*s% dm(i)
-            else
-               dmbar_old = 0.5d0*(s% dm(i)+s% dm(i-1))
-            end if
-            dmbar_p1_old = 0.5d0*(s% dm(ip)+s% dm(ip-1))
+            ! Conserve angular momentum by distributing the excess on the
+            ! removed face over the two surviving faces in proportion to r^2.
+            call rotation_pair(s,i,mid_weight,from_outer)
+            if (ip /= nz) j_rot_p1_new = s% j_rot(ip+1)
+            delta_J = mid_weight*(s% j_rot(ip)-j_rot_p1_new) - &
+               from_outer*(s% j_rot(i)-j_rot_p1_new)
+            dmbar_new = rotation_dm(s,i) + from_outer
+            dmbar_p1_new = 0d0
+            ratio = 0d0
             if (ip /= nz) then
-               if (ip+1 /= nz .or. s% RSP2_flag .or. s% RSP_flag) then
-                  dmbar_p2_old = 0.5d0*(s% dm(ip+1)+s% dm(ip))
-               else
-                  dmbar_p2_old = s% dm(nz) + 0.5d0*s% dm(nz-1)
-               end if
-               ! before merge we have (for 1 < i and ip /= nz)
-               ! dmbar_old + dmbar_p1_old = 0.5*(m(i-1)+m(i))-0.5*(m(i+1)+m(i+2))
-               ! after merge we have the merged dm_bar_new
-               ! dmbar_new = 0.5*(m(i-1)+m(i)) - 0.5*(m(i)+m(i+2)) = 0.5*(m(i-1)-m(i+2))
-               ! where m is the old mass coordinate. From this we have dmbar_new > dmbar_old,
-               ! dmbar_old + dmbar_p1_old = dmbar_new + 0.5*(m(i) - m(i+1)) = dmbar_new + 0.5*dm(i)
-               dmbar_new = dmbar_old + dmbar_p1_old - 0.5d0*s% dm(i)
-               ! this difference in mass goes to the dm_bar below
-               dmbar_p1_new = dmbar_p2_old + 0.5d0*s% dm(i)
-               ! for the merged cell we take the specific angular momentum of both merged cells
-               J_old = dmbar_old*s% j_rot(i) + dmbar_p1_old*s% j_rot(ip)
-               j_rot_new = J_old/(dmbar_old + dmbar_p1_old)
-               ! and the j_rot of the cell downwards is adjusted to preserve angular momentum
-               J_old = J_old + dmbar_p2_old*s% j_rot(ip+1)
-               j_rot_p1_new = (J_old - j_rot_new*dmbar_new)/dmbar_p1_new
-               ! which satisfies:
-               ! J_old = j_rot_p1_new*dmbar_p1_new + j_rot_new*dmbar_new
-            else
-               if (s% RSP2_flag .or. s% RSP_flag) then
-                  ! set_dm_bar assigns half the innermost cell mass to this face.
-                  dmbar_new = dmbar_old + 0.5d0*s% dm(ip)
-               else
-                  dmbar_p1_old = s% dm(nz) + 0.5d0*s% dm(nz-1)
-                  ! simple case, dmbar_new is equal to dmbar_old plus dmbar_p1_old
-                  ! no need to adjust j_rot of another cell downwards
-                  dmbar_new = dmbar_old + dmbar_p1_old
-               end if
-               j_rot_new = (dmbar_old*s% j_rot(i) + dmbar_p1_old*s% j_rot(ip))/dmbar_new
-               j_rot_p1_new = 0d0
-               !write(*,*) "check center", i, ip, j_rot_new, j_rot_p1_new
+               dmbar_p1_new = rotation_dm(s,ip+1) + (mid_weight-from_outer)
+               ratio = pow2(s% r(ip+1)/s% r(i))
             end if
+            dj = delta_J/(dmbar_new + ratio*dmbar_p1_new)
+            j_rot_new = s% j_rot(i) + dj
+            j_rot_p1_new = j_rot_p1_new + ratio*dj
          end if
 
          dm_i = s% dm(i)
@@ -1399,6 +1387,7 @@
          logical :: done, use_new_grad_rho, use_pressure_reconstruction, pressure_reconstructed
          logical :: remap_tdc, use_volume, fit_volume, volume_reconstructed, local_energy
          real(dp) :: volume, delta_E, delta_P, delta_lnT, dP1, dP2, dlnT1, dlnT2
+         real(dp) :: mid_weight, from_outer, j_inner
          include 'formats'
 
          ierr = 0
@@ -1920,6 +1909,11 @@
          s% q(ip) = s% q(i) - s% dq(i)  ! <<< using new value dq(i)
          s% dm(ip) = dmL
          s% dq(ip) = s% dm(ip)/s% xmstar
+         ! Set the central face mass before evaluating the rotation weights.
+         if (s% rotation_flag .and. i == nz_old .and. s% R_center == 0d0) then
+            s% m(ip) = s% M_center + dmL
+            s% q(ip) = s% dq(ip)
+         end if
 
          s% cgrav(ip) = s% cgrav(i)
          s% alpha_mlt(ip) = s% alpha_mlt(i)
@@ -1931,15 +1925,11 @@
          if (s% RTI_flag) s% alpha_RTI(ip) = s% alpha_RTI(i)
 
          if (s% rotation_flag) then
-            ! We need to conserve the angular momentum in these two cells
-            if (i==nz_old) then
-               ! RSP and RSP2 assign only half the innermost cell mass to its outer face.
-               s% j_rot(ip) = s% j_rot(i)
-               if (s% RSP2_flag .or. s% RSP_flag) s% j_rot(ip) = s% j_rot(i)*dmL/dm
-            else
-               ! Keep j_rot on the original faces. The new face gains dmL/2 from i and dmR/2 from ip+1.
-               s% j_rot(ip) = (dmL*s% j_rot(i) + dmR*s% j_rot(ip+1))/dm
-            end if
+            ! Keep j_rot on the original faces. At the center j_rot is zero.
+            call rotation_pair(s,i,mid_weight,from_outer)
+            j_inner = 0d0
+            if (i < nz_old) j_inner = s% j_rot(ip+1)
+            s% j_rot(ip) = j_inner + from_outer/mid_weight*(s% j_rot(i)-j_inner)
          end if
 
          volume_reconstructed = .false.
@@ -2131,8 +2121,8 @@
          integer, intent(in) :: i
          real(dp), intent(in) :: f, r_mid
          real(dp), optional, intent(in) :: merged_j(2)
-         real(dp) :: ro, ri, mi, inner_term, outer, inner, dm, dm_above
-         real(dp) :: G_mid, dG_outer, dG_inner
+         real(dp) :: ro, ri, mi, inner_term, outer, inner, dm
+         real(dp) :: G_mid, dG_outer, dG_inner, mid_weight, from_outer, w
 
          ! Use radius and gravity differences to avoid cancellation in thin shells.
          G_mid = s% cgrav(i+1)
@@ -2149,7 +2139,12 @@
             dG_inner = dG_outer
          end if
          inner_term = -f*mi
-         if (ri > 0d0) inner_term = f*mi*(r_mid-ri)/ri
+         if (ri > 0d0) then
+            inner_term = f*mi*(r_mid-ri)/ri
+         else if (s% rotation_flag) then
+            ! Use the actual mass of the new face at the center.
+            inner_term = (1d0-f)*s% m(i) - s% m(i+1)
+         end if
          delta = 0.5d0*G_mid/r_mid*((1d0-f)*s% m(i)*(r_mid-ro)/ro + inner_term)
          delta = delta + 0.5d0*(1d0-f)*dG_outer*s% m(i)/ro
          if (ri > 0d0) delta = delta + 0.5d0*dG_inner*mi/ri
@@ -2158,15 +2153,17 @@
          outer = face_energy(i, ro, s% j_rot(i))
          inner = 0d0
          if (i+1 < s% nz) inner = face_energy(i+2, ri, s% j_rot(i+2))
-         delta = delta + face_energy(i+1, r_mid, s% j_rot(i+1)) - ((1d0-f)*outer + f*inner)
+         call rotation_pair(s,i,mid_weight,from_outer)
+         dm = s% dm(i) + s% dm(i+1)
+         delta = delta + (mid_weight*(face_energy(i+1,r_mid,s% j_rot(i+1))-inner) - &
+            from_outer*(outer-inner))/dm
          if (present(merged_j)) then
-            ! A merge changes j on the faces shared with the neighboring cells.
-            dm = s% dm(i) + s% dm(i+1)
-            dm_above = 0d0
-            if (i > 1) dm_above = s% dm(i-1)
-            delta = delta + (1d0 + dm_above/dm)*(outer - face_energy(i, ro, merged_j(1)))
-            if (i+1 < s% nz) &
-               delta = delta + (1d0 + s% dm(i+2)/dm)*(inner - face_energy(i+2, ri, merged_j(2)))
+            w = rotation_dm(s,i) + from_outer
+            delta = delta + w/dm*(outer - face_energy(i,ro,merged_j(1)))
+            if (i+1 < s% nz) then
+               w = rotation_dm(s,i+2) + (mid_weight-from_outer)
+               delta = delta + w/dm*(inner - face_energy(i+2,ri,merged_j(2)))
+            end if
          end if
 
          contains
@@ -2177,11 +2174,11 @@
             real(dp) :: w
             type(auto_diff_real_star_order1) :: inertia
 
-            ! Use the same face contribution as cell_specific_rotational_energy.
+            ! Apply the face masses separately in split_delta_energy.
             w = w_div_w_roche_jrot(r, s% m(k), j, s% cgrav(k), &
                s% w_div_wcrit_max, s% w_div_wcrit_max2, s% w_div_wc_flag)
             call eval_i_rot(s% id, r, w, inertia)
-            face_energy = 0.25d0*pow2(j)/inertia% val
+            face_energy = 0.5d0*pow2(j)/inertia% val
          end function face_energy
       end function split_delta_energy
 
