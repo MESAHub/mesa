@@ -49,6 +49,9 @@
       public :: eval_i_rot
 
       real(dp), parameter :: log_term_power = 5.626d0
+      ! Fabry+2022, Eqs. A.6 and A.12
+      real(dp), parameter :: a4 = 0.3293d0, a6 = -0.4926d0, a_log = -0.5560d0
+      real(dp), parameter :: c2 = 17d0/60d0, c4 = 0.4010d0, c6 = -0.8606d0, c_log = -0.9305d0
 
       contains
 
@@ -108,12 +111,13 @@
       end function w_div_w_roche_omega
 
       ! compute w_div_w_roche for a known specific angular momentum jrot, rpsi, and Mphi
-      real(dp) function w_div_w_roche_jrot(rpsi, Mphi, jrot, cgrav, max_w, max_w2, w_div_wc_flag) result(w_roche)
+      real(dp) function w_div_w_roche_jrot(rpsi, Mphi, jrot, cgrav, max_w, max_w2, w_div_wc_flag, dw_dlnR) result(w_roche)
          real(dp), intent(in) :: rpsi, Mphi, jrot, cgrav, max_w, max_w2
          logical, intent(in) :: w_div_wc_flag
-         real(dp) :: wr, wr_high, wr_low, dimless_factor, new_dimless_factor
-         real(dp) :: w2, w4, w6, w_log_term, jr_lim1, jr_lim2
+         real(dp), optional, intent(out) :: dw_dlnR
+         real(dp) :: wr, wr_high, wr_low, dimless_factor, jr_lim1, jr_lim2, slope, dj_dw
 
+         if (present(dw_dlnR)) dw_dlnR = 0d0
          if (jrot == 0d0) then
             w_roche = 0d0
             return
@@ -121,50 +125,27 @@
 
          dimless_factor = abs(jrot) / sqrt(cgrav * Mphi * rpsi)
 
-         if (.not. w_div_wc_flag) then
-            ! verify if w_div_w_roche is not above max, otherwise limit it to that
-            wr = max_w
-            w2 = pow2(wr)
-            w4 = pow4(wr)
-            w6 = pow6(wr)
-            w_log_term = log(1d0 - pow(wr, log_term_power))
-            new_dimless_factor = two_thirds * wr * C(w2, w4, w6, w_log_term) / A(w4, w6, w_log_term)
-            if (dimless_factor > new_dimless_factor) then
-               w_roche = wr
-               return
+         jr_lim1 = roche_jrot(max_w)
+         wr_high = max_w
+         slope = 1d0
+         if (w_div_wc_flag) then
+            ! Smoothly cap the angular momentum above the first limit.
+            wr_high = max_w2
+            if (dimless_factor > jr_lim1) then
+               jr_lim2 = roche_jrot(max_w2)
+               dimless_factor = sigmoid(dimless_factor, jr_lim1, jr_lim2)
+               slope = 1d0 - pow2((dimless_factor - jr_lim1)/(jr_lim2 - jr_lim1))
             end if
-         else
-            ! smoothly cap to max_w2 to get a continuous function
-            ! nothing is done when we are below max_w, but between max_w and max_w2 we smoothly
-            ! produce an asymptote that would result in w_div_wc=max_w2 for jrot->infinity
-            wr = max_w
-            w4 = pow4(wr)
-            w6 = pow6(wr)
-            w_log_term = log(1 - pow(wr, log_term_power))
-            jr_lim1 = two_thirds * wr * C(pow2(wr), w4, w6, w_log_term) / A(w4, w6, w_log_term)
-
-            wr = max_w2
-            w4 = pow4(wr)
-            w6 = pow6(wr)
-            w_log_term = log(1 - pow(wr, log_term_power))
-            jr_lim2 = two_thirds * wr * C(pow2(wr), w4, w6, w_log_term) / A(w4, w6, w_log_term)
-
-            if (abs(dimless_factor) > jr_lim1) then
-               dimless_factor = sigmoid(abs(dimless_factor), jr_lim1, jr_lim2)
-            end if
+         else if (dimless_factor > jr_lim1) then
+            w_roche = max_w
+            return
          end if
 
          ! otherwise, bisect result
-         wr_high = wr
          wr_low = 0
          do while (wr_high - wr_low > 1d-6)
             wr = 0.5d0 * (wr_high + wr_low)
-            w2 = pow2(wr)
-            w4 = pow4(wr)
-            w6 = pow6(wr)
-            w_log_term = log(1d0 - pow(wr, log_term_power))
-            new_dimless_factor = two_thirds * wr * C(w2, w4, w6, w_log_term) / A(w4, w6, w_log_term)
-            if (dimless_factor > new_dimless_factor) then
+            if (dimless_factor > roche_jrot(wr)) then
                wr_low = wr
             else
                wr_high = wr
@@ -176,7 +157,35 @@
             w_roche = -w_roche
          end if
 
+         ! Differentiate the Roche relation at fixed jrot and enclosed mass.
+         if (present(dw_dlnR)) then
+            dimless_factor = roche_jrot(abs(w_roche), dj_dw)
+            dw_dlnR = -0.5d0*slope*jrot/(sqrt(cgrav*Mphi*rpsi)*dj_dw)
+         end if
       end function w_div_w_roche_jrot
+
+
+      real(dp) function roche_jrot(w, dj_dw)
+         real(dp), intent(in) :: w
+         real(dp), optional, intent(out) :: dj_dw
+         real(dp) :: w2, w4, w6, wp, w_log_term, aw, cw, dlog, da, dc
+
+         w2 = pow2(w)
+         w4 = pow4(w)
+         w6 = pow6(w)
+         wp = pow(w, log_term_power)
+         w_log_term = log(1d0 - wp)
+         aw = A(w4, w6, w_log_term)
+         cw = C(w2, w4, w6, w_log_term)
+         roche_jrot = two_thirds*w*cw/aw
+         if (.not. present(dj_dw)) return
+
+         ! Derivatives of the fits with respect to ln w.
+         dlog = -log_term_power*wp/(1d0 - wp)
+         da = 4d0*a4*w4 + 6d0*a6*w6 + a_log*dlog
+         dc = 2d0*c2*w2 + 4d0*c4*w4 + 6d0*c6*w6 + c_log*dlog
+         dj_dw = two_thirds*(cw + dc - cw*da/aw)/aw
+      end function roche_jrot
 
       subroutine eval_i_rot(id, r00, w_div_w_crit_roche, i_rot)
          use auto_diff_support
@@ -785,7 +794,7 @@
          w6 = pow6(w)
          w_log_term = log(1d0 - pow(w, log_term_power))
          ! cannot use real function below because these are auto_diff variables
-         A_omega = 1d0 + 0.3293d0 * w4 - 0.4926d0 * w6 - 0.5560d0 * w_log_term
+         A_omega = 1d0 + a4*w4 + a6*w6 + a_log*w_log_term
 
          ! fits for fp, ft; Fabry+2022, Eqs. A.10, A.11
          fp_temp = (1d0 - two_thirds * w2 - 0.2133d0 * w4 - 0.1068d0 * w6) / A_omega
@@ -897,7 +906,7 @@
          real(dp), intent(in) :: o6
          real(dp), intent(in) :: o_log_term
          ! Fabry+2022, Eq. A.6
-         A = 1d0 + 0.3293d0 * o4 - 0.4926d0 * o6 - 0.5560d0 * o_log_term
+         A = 1d0 + a4*o4 + a6*o6 + a_log*o_log_term
       end function A
 
       real(dp) function B(o2, o4, o6, o_log_term)
@@ -915,7 +924,7 @@
          real(dp), intent(in) :: o6
          real(dp), intent(in) :: o_log_term
          ! Fabry+2022, Eq. A.12
-         C = 1d0 + 17d0 / 60d0 * o2 + 0.4010d0 * o4 - 0.8606d0 * o6 - 0.9305d0 * o_log_term
+         C = 1d0 + c2*o2 + c4*o4 + c6*o6 + c_log*o_log_term
       end function C
 
       real(dp) function sigmoid(x, xmax1, xmax2)

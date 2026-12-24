@@ -33,6 +33,10 @@
       public :: remesh_split_merge
       public :: remap_tdc_merge
 
+      type split_partials
+         type(auto_diff_real_2var_order1) :: lnd, lnE, pressure, lnT
+      end type split_partials
+
       real(dp), parameter :: numerical_dlnR_floor = 64d0*epsilon(1d0)
 
       contains
@@ -2113,7 +2117,7 @@
       end function shell_volume
 
 
-      real(dp) function split_delta_energy(s, i, f, r_mid, merged_j) result(delta)
+      real(dp) function split_delta_energy(s, i, f, r_mid, merged_j, dE_dlnR) result(delta)
          ! Specific mechanical energy of the split pair minus that of the unsplit shell.
          ! The velocity remap has already accounted for the radial kinetic energy.
          use hydro_rotation, only: w_div_w_roche_jrot, eval_i_rot
@@ -2121,7 +2125,8 @@
          integer, intent(in) :: i
          real(dp), intent(in) :: f, r_mid
          real(dp), optional, intent(in) :: merged_j(2)
-         real(dp) :: ro, ri, mi, inner_term, outer, inner, dm
+         real(dp), optional, intent(out) :: dE_dlnR
+         real(dp) :: ro, ri, mi, inner_term, outer, middle, inner, dm, dErot_dlnR
          real(dp) :: G_mid, dG_outer, dG_inner, mid_weight, from_outer, w
 
          ! Use radius and gravity differences to avoid cancellation in thin shells.
@@ -2148,6 +2153,7 @@
          delta = 0.5d0*G_mid/r_mid*((1d0-f)*s% m(i)*(r_mid-ro)/ro + inner_term)
          delta = delta + 0.5d0*(1d0-f)*dG_outer*s% m(i)/ro
          if (ri > 0d0) delta = delta + 0.5d0*dG_inner*mi/ri
+         if (present(dE_dlnR)) dE_dlnR = 0.5d0*G_mid*s% m(i+1)/r_mid
          if (.not. (s% rotation_flag .and. s% include_rotation_in_total_energy)) return
 
          outer = face_energy(i, ro, s% j_rot(i))
@@ -2155,8 +2161,9 @@
          if (i+1 < s% nz) inner = face_energy(i+2, ri, s% j_rot(i+2))
          call rotation_pair(s,i,mid_weight,from_outer)
          dm = s% dm(i) + s% dm(i+1)
-         delta = delta + (mid_weight*(face_energy(i+1,r_mid,s% j_rot(i+1))-inner) - &
-            from_outer*(outer-inner))/dm
+         middle = face_energy(i+1, r_mid, s% j_rot(i+1), dErot_dlnR)
+         delta = delta + (mid_weight*(middle-inner) - from_outer*(outer-inner))/dm
+         if (present(dE_dlnR)) dE_dlnR = dE_dlnR + mid_weight*dErot_dlnR/dm
          if (present(merged_j)) then
             w = rotation_dm(s,i) + from_outer
             delta = delta + w/dm*(outer - face_energy(i,ro,merged_j(1)))
@@ -2168,17 +2175,20 @@
 
          contains
 
-         real(dp) function face_energy(k, r, j)
+         real(dp) function face_energy(k, r, j, deriv)
             integer, intent(in) :: k
             real(dp), intent(in) :: r, j
+            real(dp), optional, intent(out) :: deriv
             real(dp) :: w
             type(auto_diff_real_star_order1) :: inertia
 
             ! Apply the face masses separately in split_delta_energy.
             w = w_div_w_roche_jrot(r, s% m(k), j, s% cgrav(k), &
-               s% w_div_wcrit_max, s% w_div_wcrit_max2, s% w_div_wc_flag)
+               s% w_div_wcrit_max, s% w_div_wcrit_max2, s% w_div_wc_flag, deriv)
             call eval_i_rot(s% id, r, w, inertia)
             face_energy = 0.5d0*pow2(j)/inertia% val
+            if (present(deriv)) deriv = -face_energy*(inertia% d1Array(i_lnR_00) + &
+               inertia% d1Array(i_w_div_wc_00)*deriv)/inertia% val
          end function face_energy
       end function split_delta_energy
 
@@ -2192,7 +2202,6 @@
          logical, intent(out) :: accepted
          integer :: ip, iter, j, ls
          integer, parameter :: max_iters = 10
-         real(dp), parameter :: h = 1d-6
          real(dp) :: x(2), dx(2), trial(2), residual(2), perturbed(2), jac(2,2), det, step
          real(dp) :: e0, r_outer, r_inner, r_mid, rho(2), energy(2), pressure(2), lnT(2)
          logical :: valid
@@ -2212,13 +2221,6 @@
          do iter = 0, max_iters
             if (maxval(abs(residual)) < 2d-11) exit
             if (iter == max_iters) return
-            do j = 1, 2
-               trial = x
-               trial(j) = x(j) + h
-               call evaluate(trial, perturbed, valid)
-               if (.not. valid) return
-               jac(:,j) = (perturbed - residual)/h
-            end do
             det = jac(1,1)*jac(2,2) - jac(1,2)*jac(2,1)
             if (abs(det) < 1d-13) return
             dx = [jac(1,2)*residual(2) - jac(2,2)*residual(1), &
@@ -2264,23 +2266,36 @@
             real(dp), intent(out) :: y(2)
             logical, intent(out) :: ok
             integer :: k, eos_ierr
-            real(dp) :: delta_E
+            real(dp) :: delta_E, dE_dlnR, de_dx
+            type(split_partials) :: d(2)
+            type(auto_diff_real_2var_order1) :: dy(2)
 
             ok = .false.
             if (z(1) <= 0d0 .or. z(1) >= 1d0) return
             r_mid = exp(log(r_inner) + log1p((1d0-z(1))*volume/(four_thirds_pi*pow3(r_inner)))/3d0)
             if (r_mid <= r_inner .or. r_mid >= r_outer) return
             rho = s% dm(i:ip)/(volume*[z(1), 1d0-z(1)])
-            delta_E = split_delta_energy(s, i, f, r_mid)
+            delta_E = split_delta_energy(s, i, f, r_mid, dE_dlnR=dE_dlnR)
             energy(1) = e0*(1d0+z(2)) - delta_E
             energy(2) = e0*(1d0-f*z(2)/(1d0-f)) - delta_E
             if (minval(energy) <= 0d0) return
+
+            ! Differentiate with respect to the outer volume fraction and energy contrast.
+            ! Both cells share the change in mechanical energy of the moving face.
+            de_dx = dE_dlnR*volume/(pi4*pow3(r_mid))
+            d(1)% lnd = auto_diff_real_2var_order1(0d0, -1d0/z(1), 0d0)
+            d(2)% lnd = auto_diff_real_2var_order1(0d0, 1d0/(1d0-z(1)), 0d0)
+            d(1)% lnE = auto_diff_real_2var_order1(0d0, de_dx, e0)/energy(1)
+            d(2)% lnE = auto_diff_real_2var_order1(0d0, de_dx, -f*e0/(1d0-f))/energy(2)
             do k = 1, 2
-               call eval_split_pressure(s, i+k-1, rho(k), energy(k), s% lnT(i+k-1), pressure(k), lnT(k), eos_ierr)
+               call eval_split_pressure(s, i+k-1, rho(k), energy(k), s% lnT(i+k-1), pressure(k), lnT(k), eos_ierr, d(k))
                if (eos_ierr /= 0) return
             end do
-            y = [(pressure(2) - pressure(1) - delta_P)/p0, lnT(2) - lnT(1) - delta_lnT]
-            ok = .not. any(is_bad(y))
+            dy = [(d(2)% pressure - d(1)% pressure - delta_P)/p0, d(2)% lnT - d(1)% lnT - delta_lnT]
+            y = dy% val
+            jac(:,1) = dy% d1val1
+            jac(:,2) = dy% d1val2
+            ok = .not. (any(is_bad(y)) .or. any(is_bad(jac)))
          end subroutine evaluate
 
       end subroutine reconstruct_split_volume_and_energy
@@ -2429,15 +2444,16 @@
       end subroutine reconstruct_split_pressure
 
 
-      subroutine eval_split_pressure(s, k, rho, energy, lnT_guess, pressure, lnT, ierr)
-         use eos_def, only: num_eos_basic_results, num_eos_d_dxa_results, i_lnPgas
+      subroutine eval_split_pressure(s, k, rho, energy, lnT_guess, pressure, lnT, ierr, d)
+         use eos_def, only: num_eos_basic_results, num_eos_d_dxa_results, i_lnPgas, i_lnE
          use eos_support, only: solve_eos_given_DE
          type (star_info), pointer :: s
          integer, intent(in) :: k
          real(dp), intent(in) :: rho, energy, lnT_guess
          real(dp), intent(out) :: pressure, lnT
          integer, intent(out) :: ierr
-         real(dp) :: logT, T, &
+         type(split_partials), optional, intent(inout) :: d
+         real(dp) :: logT, T, Pgas, Prad, Pturb, &
             res(num_eos_basic_results), &
             d_dlnd(num_eos_basic_results), d_dlnT(num_eos_basic_results), &
             d_dxa(num_eos_d_dxa_results, s% species)
@@ -2456,13 +2472,27 @@
 
          lnT = logT*ln10
          T = exp(lnT)
-         pressure = exp(res(i_lnPgas)) + crad*pow4(T)/3d0
+         Pgas = exp(res(i_lnPgas))
+         Prad = crad*pow4(T)/3d0
+         pressure = Pgas + Prad
          if (pressure <= 0d0 .or. is_bad(pressure + lnT)) then
             ierr = -1
             return
          end if
-         pressure = pressure + get_split_mlt_Pturb(s, k, rho, lnT)
+         Pturb = get_split_mlt_Pturb(s, k, rho, lnT)
+         pressure = pressure + Pturb
          if (is_bad(pressure)) ierr = -1
+         if (ierr /= 0 .or. .not. present(d)) return
+
+         ! Fixed composition and, for RSP2, fixed turbulent velocity.
+         if (d_dlnT(i_lnE) <= 0d0) then
+            ierr = -1
+            return
+         end if
+         d% lnT = (d% lnE - d_dlnd(i_lnE)*d% lnd)/d_dlnT(i_lnE)
+         d% pressure = (Pgas*d_dlnd(i_lnPgas) + Pturb)*d% lnd + (Pgas*d_dlnT(i_lnPgas) + 4d0*Prad)*d% lnT
+         d% lnT% val = lnT
+         d% pressure% val = pressure
       end subroutine eval_split_pressure
 
 
