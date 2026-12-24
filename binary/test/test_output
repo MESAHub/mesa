@@ -5,9 +5,4 @@
                                                     fL2    8.9701564145435098D-01
                                                     fL2    2.1022134020418981D-01
                                                     fL2    0.0000000000000000D+00
- check stellar assignments on restart
- check wind enhancement
- check retry and redo on restart
- check truncated binary photo (expect error)
- read_binary_photo failed for binary state
 done
