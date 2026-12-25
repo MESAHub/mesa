@@ -56,9 +56,9 @@ $(OBJ_OUT): $(BUILD_DIR_FORUM_BUILD)/build-complete | $(BUILD_DIR_MODULE)/lib/.
 $(BUILD_DIR_MODULE)/modules/forum_m.mod: $(BUILD_DIR_FORUM_BUILD)/build-complete | $(BUILD_DIR_MODULE)/modules/.
 	cp $(BUILD_DIR_FORUM_BUILD)/build/$$(notdir $$@) $$@
 
-check:
-	cd test; ../$(BUILD_DIR_FORUM_BUILD)/build/test_order > ../$(CHECK_RESULTS)
-	diff -b $(CHECK_RESULTS) $(CHECK_RESULTS_GOLDEN)
+forum-check: $(BUILD_DIR_FORUM_BUILD)/build-complete
+	cd $(MODULE_PATH)/test; $(abspath $(BUILD_DIR_FORUM_BUILD))/build/test_order > $(abspath $(CHECK_RESULTS))
+	diff -b $(CHECK_RESULTS) $(MODULE_PATH)/$(CHECK_RESULTS_GOLDEN)
 
 endef
 
