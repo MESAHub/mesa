@@ -1,4 +1,5 @@
 # Reset parameters
+EXTRACT_DATA_COMMANDS :=
 MODULE_NAME :=
 SRCS :=
 SRCS_GENERATED :=
