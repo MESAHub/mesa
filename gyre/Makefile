@@ -54,8 +54,8 @@ $(BUILD_DIR_GYRE_BUILD)/.extract-completed: $(MODULE_PATH)/gyre-9.1.1.tar.gz | $
 	tar --strip-components=1 -xf $$< -C $(BUILD_DIR_GYRE_BUILD)
 	touch $$@
 
-$(BUILD_DIR_GYRE_BUILD)/build-complete: $(BUILD_DIR_GYRE_BUILD)/.extract-completed $(BUILD_DIR_forum)/lib/pkgconfig/mesa-forum.pc
-	$(MAKE) -C $(BUILD_DIR_GYRE_BUILD) SHARED=$(DYNAMIC) DEBUG=$(GYRE_DEBUG) OMP=$(WITH_OPENMP) \
+$(BUILD_DIR_GYRE_BUILD)/build-complete: $(BUILD_DIR_GYRE_BUILD)/.extract-completed $(BUILD_DIR_forum)/lib/pkgconfig/mesa-forum.pc $(BUILD_DIR_forum)/include/forum_m.mod
+	$$(MAKE) -C $(BUILD_DIR_GYRE_BUILD) SHARED=$(DYNAMIC) DEBUG=$(GYRE_DEBUG) OMP=$(WITH_OPENMP) \
 		CRMATH=$(WITH_CRLIBM) FRONTENDS=no TOOLS=no EXTERNAL_FORUM=yes EXTERNAL_FORUM_PKG=mesa-forum IFACES=yes VERSION_CHECK=passed FPP="$(FPP)" PKG_CONFIG_PATH="$(shell perl -e "use Cwd; use File::Spec; print Cwd::realpath('$(BUILD_DIR_forum)')")/lib/pkgconfig:$(PKG_CONFIG_PATH)"
 	touch $$@
 
@@ -68,8 +68,8 @@ $(BUILD_DIR_MODULE)/modules/gyre_mesa_m.mod: $(BUILD_DIR_GYRE_BUILD)/build-compl
 
 gyre: $(PKG_CONFIG)
 
-build/gyre/test/src/test_gyre.o.anc: $(BUILD_DIR_MODULE)/include/gyre_mesa_m.mod
-build/gyre/test/src/test_gyre.o: $(BUILD_DIR_MODULE)/include/gyre_mesa_m.mod
+$(BUILD_DIR_MODULE)/test/src/test_gyre.o.anc: $(BUILD_DIR_MODULE)/include/gyre_mesa_m.mod
+$(BUILD_DIR_MODULE)/test/src/test_gyre.o: $(BUILD_DIR_MODULE)/include/gyre_mesa_m.mod
 
 endef
 
