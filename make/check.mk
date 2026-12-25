@@ -35,12 +35,12 @@ $(CHECKER): $($(MODULE_NAME)_REC_OBJ_OUT) $(OBJS_CHECK) $(BUILD_DIR_MODULE)/pkg-
 
 ifneq ($(OBJS_CHECK),)
   $(CHECK_RESULTS) : $(CHECKER) $($(MODULE_NAME)_REC_EXTRACT_DATA) $(DATA_DIR)/version_number | $(CHECK_RESULT_DIR)/.
-	cd $(MODULE_PATH)/test; ../../$(CHECKER) | $(CHECK_FILTER_PROG) > ../../$(CHECK_RESULTS)
+	cd $(MODULE_PATH)/test; $(abspath $(CHECKER)) | $(CHECK_FILTER_PROG) > $(abspath $(CHECK_RESULTS))
 	@echo '$(CHECK_DIFF_PROG) $(CHECK_RESULTS) $(CHECK_RESULTS_GOLDEN)'; $(CHECK_DIFF_PROG) $(CHECK_RESULTS) $(MODULE_PATH)/$(CHECK_RESULTS_GOLDEN) || \
-	  (export EC=$$?; \
+	  (export EC=$$$$?; \
 	  cp $(CHECK_RESULTS) $(CHECK_RESULTS).fail; \
 	  echo "Testing $(MODULE_NAME) failed, test output can be found in `perl -e "use Cwd; print Cwd::realpath('$(CHECK_RESULTS).fail')"`"; \
-	  exit $$EC)
+	  exit $$$$EC)
 
   $(MODULE_NAME)-check: $(CHECK_RESULTS)
 else
