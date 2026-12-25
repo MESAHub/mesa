@@ -1717,28 +1717,28 @@
          nz = s% nz
          do j=1,nvar
             if (k > 1) then
-               if (checking) call check_dequ(d_dm1(j),trim(str) // ' d_dm1')
+               if (checking) call check_dequ(d_dm1(j),'d_dm1')
                call em1(s, i_eqn, j, k, nvar, d_dm1(j))
             end if
-            if (checking) call check_dequ(d_d00(j),trim(str) // ' d_d00')
+            if (checking) call check_dequ(d_d00(j),'d_d00')
             call e00(s, i_eqn, j, k, nvar, d_d00(j))
             if (k < nz) then
-               if (checking) call check_dequ(d_dp1(j),trim(str) // ' d_dp1')
+               if (checking) call check_dequ(d_dp1(j),'d_dp1')
                call ep1(s, i_eqn, j, k, nvar, d_dp1(j))
             end if
          end do
 
          contains
 
-         subroutine check_dequ(dequ, str)
+         subroutine check_dequ(dequ, partial_name)
             real(dp), intent(in) :: dequ
-            character (len=*), intent(in) :: str
+            character (len=*), intent(in) :: partial_name
             include 'formats'
             if (is_bad(dequ)) then
 !$omp critical (store_partials_crit)
                ierr = -1
                if (s% report_ierr) then
-                  write(*,2) 'store_partials: bad ' // trim(str), k, dequ
+                  write(*,2) 'store_partials: bad ' // trim(str) // ' ' // partial_name, k, dequ
                end if
                if (s% stop_for_bad_nums) call mesa_error(__FILE__,__LINE__,'store_partials')
 !$omp end critical (store_partials_crit)
