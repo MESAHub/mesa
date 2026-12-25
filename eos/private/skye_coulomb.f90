@@ -222,7 +222,6 @@ module skye_coulomb
       ! Intermediates and constants
       integer :: i
       type(auto_diff_real_2var_order3) :: Fliq(NMIX), f, FMIX, blur
-      type(auto_diff_real_2var_order1) :: Fscr
       real(dp) :: max_Gamma
       real(dp), parameter :: TINY=1.d-7
 
@@ -261,16 +260,8 @@ module skye_coulomb
       ! If all ions require extrapolation of the solid fit, try the liquid
       ! first. Otherwise compute the full solid derivatives just once.
       if (max_Gamma < min_gamma_for_solid) then
-         dF_sol = 0d0
-         do i=1,nmix
-            if (AY(i) > TINY .and. AZion(i) /= 0d0) then
-               f = extrapolate_free_energy(1, temp, RS, AZion(i), ACMI(i), &
-                     min_gamma_for_solid, max_gamma_for_liquid, for_phase=.true.)
-               Fscr = screening_for_phase(AZion(i), ACMI(i), first_order(GAME), first_order(RS), first_order(Fliq(i)))
-               dF_sol%val = dF_sol%val + AY(i) * (f%val + Fscr%val)
-            end if
-         end do
-         dF_sol = ((dF_sol%val + FMIX%val) + F_phase_independent%val) * kT%val
+         f = solid_free_energy(for_phase=.true.)
+         dF_sol = f%val
 
          ! The fit limit only sets the order of evaluation. Use the same
          ! free energy comparison as decide_phase. Where phase = 0, the
@@ -281,16 +272,32 @@ module skye_coulomb
 
       ! In the solid and throughout the transition we need the solid
       ! free energy and its derivatives through third order.
-      dF_sol = 0d0
-      do i=1,nmix
-         if (AY(i) > TINY .and. AZion(i) /= 0d0) then
-            f = extrapolate_free_energy(1, temp, RS, AZion(i), ACMI(i), &
-                  min_gamma_for_solid, max_gamma_for_liquid, for_phase=.false.)
-            f = f + ocp_solid_screening_free_energy_correction(AZion(i), ACMI(i), GAME, RS, Fliq(i))
-            dF_sol = dF_sol + AY(i) * f
-         end if
-      end do
-      dF_sol = (dF_sol + FMIX + F_phase_independent) * kT
+      dF_sol = solid_free_energy(for_phase=.false.)
+
+      contains
+
+         function solid_free_energy(for_phase) result(F_sol)
+            logical, intent(in) :: for_phase
+            type(auto_diff_real_2var_order3) :: F_sol, f
+            type(auto_diff_real_2var_order1) :: Fscr
+            integer :: i
+
+            F_sol = 0d0
+            do i=1,nmix
+               if (AY(i) > TINY .and. AZion(i) /= 0d0) then
+                  f = extrapolate_free_energy(1, temp, RS, AZion(i), ACMI(i), &
+                        min_gamma_for_solid, max_gamma_for_liquid, for_phase)
+                  if (for_phase) then
+                     Fscr = screening_for_phase(AZion(i), ACMI(i), first_order(GAME), first_order(RS), first_order(Fliq(i)))
+                     F_sol%val = F_sol%val + AY(i) * (f%val + Fscr%val)
+                  else
+                     f = f + ocp_solid_screening_free_energy_correction(AZion(i), ACMI(i), GAME, RS, Fliq(i))
+                     F_sol = F_sol + AY(i) * f
+                  end if
+               end if
+            end do
+            F_sol = (F_sol + FMIX + F_phase_independent) * kT
+         end function solid_free_energy
 
    end subroutine nonideal_corrections_by_phase
 
