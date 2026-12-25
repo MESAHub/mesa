@@ -77,7 +77,7 @@
          call get_face_weights(s, k, alfa, beta)
 
          scale = s% energy_start(k)*s% rho_start(k)
-         dm_bar = s% dm_bar(k)
+         dm_bar = 0.5d0*(s% dm(k-1) + s% dm(k))
          L_ad = wrap_L_00(s,k)
          r_00 = wrap_r_00(s,k)
          area = pi4*pow2(r_00); area2 = pow2(area)

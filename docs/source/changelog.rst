@@ -183,6 +183,12 @@ Fixed a bug in the dPrad/dm temperature equation where rotational mixing could
 remove the convective heat flux contribution, and the contribution from
 semiconvection was also omitted.
 
+Fixed a bug in the dPrad/dm temperature equation for models with and
+without an excised core. The mass interval between the two innermost
+cell centers was too large by half the mass of the innermost cell.
+This bug dates back to at least ``r7503`` and was still present in
+``r26.4.1``.
+
 MESA's profile output columns previously reported ``conv_vel`` as an effective
 speed that could include overshooting, semiconvection, thermohaline mixing,
 rotation, and other contributions to ``D_mix``. This label gave users the false
