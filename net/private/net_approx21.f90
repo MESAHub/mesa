@@ -1957,9 +1957,14 @@
                real(dp),intent(in) :: q
                real(dp),intent(in)  :: ys(:)
                integer :: rat_id, eps_id
+               integer :: j
                real(qp) :: val1,val2,val3
 
-               val1 = product(real(ys,kind=qp))
+               ! gfortran's product is slower here because it multiplies the first factor by 1.0_qp.
+               val1 = real(ys(1),kind=qp)
+               do j=2,size(ys)
+                  val1 = val1 * real(ys(j),kind=qp)
+               end do
                val2 = val1 * real(rate(rat_id),kind=qp)
 
                val3 = real(q,kind=qp) * val2
