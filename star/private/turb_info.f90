@@ -116,7 +116,7 @@
          type(auto_diff_real_star_order1) :: &
             T_face_ad, P_face_ad, energy_face_ad, opacity_face_ad, rho_face_ad, chiRho_face_ad, chiT_face_ad, Cp_face_ad, &
             grada_face_ad, scale_height_ad, gradr_ad, &
-            gradT_ad, Y_face_ad, mlt_vc_ad, D_ad, Gamma_ad, mixing_length_ad, hse_scale_height_ad, L0_ad, Lrad_ad
+            gradT_ad, Y_face_ad, mlt_vc_ad, D_ad, Gamma_ad, mixing_length_ad, L0_ad, Lrad_ad
          include 'formats'
 
          ierr = 0
@@ -168,15 +168,6 @@
             s% tau_conv_start(k) = tau_conv
          end if
 
-         if (s% harmonic_dissipation_length_beta > 0d0) then
-            call get_reconstructed_hse_scale_height_ad(s, k, hse_scale_height_ad, ierr)
-            if (ierr /= 0) return
-            mixing_length_ad = get_mlt_mixing_length( &
-               s, hse_scale_height_ad, wrap_r_00(s,k), mixing_length_alpha)
-         else
-            mixing_length_ad = mixing_length_alpha*scale_height_ad
-         end if
-
          gradr_factor = get_effective_gradr_factor_ad(s, k)
          if (is_bad_num(gradr_factor% val)) then
             ierr = -1
@@ -198,6 +189,7 @@
             ! Helium can return bad phase info on Skye, so we don't want it to shut off
             ! convection because of wrong phase information.
             call set_no_mixing('solid_no_mixing')
+            if (ierr /= 0) return
             s% mlt_mixing_type(k) = crystallized
             return
          end if
@@ -205,6 +197,7 @@
          if (s% m(k) <= s% phase_sep_mixing_mass) then
             ! Treat as radiative for MLT purposes, and label as already mixed by phase separation
             call set_no_mixing('phase_separation_mixing')
+            if (ierr /= 0) return
             s% mlt_mixing_type(k) = phase_separation_mixing
             return
          end if
@@ -347,7 +340,18 @@
 
          subroutine set_no_mixing(str)
             character (len=*) :: str
+            type(auto_diff_real_star_order1) :: hse_scale_height_ad
             include 'formats'
+
+            ! These faces skip do1_mlt_eval, which normally returns the mixing length.
+            if (s% harmonic_dissipation_length_beta > 0d0) then
+               call get_reconstructed_hse_scale_height_ad(s, k, hse_scale_height_ad, ierr)
+               if (ierr /= 0) return
+               mixing_length_ad = get_mlt_mixing_length( &
+                  s, hse_scale_height_ad, wrap_r_00(s,k), mixing_length_alpha)
+            else
+               mixing_length_ad = mixing_length_alpha*scale_height_ad
+            end if
 
             call set_no_mixing_superad_reduction(s,k)
             s% mlt_mixing_type(k) = no_mixing
