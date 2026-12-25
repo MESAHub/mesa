@@ -2335,6 +2335,47 @@
      TDC_use_time_averaged_convective_flux = .true.
 
 
+      ! turb_use_nonlinear_L_correction
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+      ! Convert the Newton correction in luminosity to a change in
+      ! :math:`Y = \nabla_T - \nabla_{\rm L}` using the local slope.
+      ! Evaluate the TDC luminosity at the proposed gradient.
+      ! A tridiagonal solve accounts for how the extra luminosity heats one
+      ! cell and cools the other. The solver damps the luminosity and temperature
+      ! corrections together. The next trial solves for :math:`Y` as usual.
+      !
+      ! This option applies to local TDC with either the final or the mean
+      ! turbulent speed. If false, use the ordinary Newton correction.
+      ! It has no effect on RSP, RSP2 or faces where the superadiabatic
+      ! reduction factor varies with the stellar trial.
+
+      ! ::
+
+     turb_use_nonlinear_L_correction = .true.
+
+
+      ! turb_couple_L_to_composition
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+      ! With ``turb_use_nonlinear_L_correction``, use the Newton change in
+      ! :math:`Y` from all the structure variables. Check the extra
+      ! luminosity and temperature corrections against the linearized
+      ! energy equation in each cell. If the predicted error exceeds the
+      ! local energy balance and the residual tolerance, solve for the
+      ! luminosity, temperature and abundance corrections together.
+      ! If a trial fails the residual test, try correcting the abundances
+      ! before reducing the step.
+      !
+      ! This experimental option requires abundance equations in the
+      ! stellar solve. Otherwise use the usual tridiagonal correction.
+      ! The extra storage grows as the square of the number of species.
+
+      ! ::
+
+     turb_couple_L_to_composition = .false.
+
+
       ! include_mlt_corr_to_TDC
       ! ~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -2660,7 +2701,8 @@
       !
       ! A factor of one leaves the radiative gradient unchanged. A factor of two
       ! puts the effective gradient halfway between the radiative and neutral gradients.
-      ! TDC applies this change only if its first solve gives a positive convective velocity.
+      ! TDC applies this change if the velocity for heat transport (``mlt_vc_eff``)
+      ! is positive. With time averaging this includes transport before extinction.
 
       ! superad_reduction_use_turnover_limit
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

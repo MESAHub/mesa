@@ -182,6 +182,7 @@ contains
          mixing_length_alpha, Lambda, r, T, P, opacity, rho, dV, chiRho, chiT, Cp, gradr, grada, &
          scale_height, gradL, grav, gradT, Y_face, conv_vel, D, Eq_div_w, energy
       type(auto_diff_real_star_order1) :: mlt_vc_eff
+      type(TDC_luminosity) :: face
       real(dp) :: cgrav, m, conv_vel_start, L0, c0, expected_Y, dt, drive, expected_vc_eff
       integer :: j, mixing_type, ierr, tdc_num_iters
 
@@ -219,8 +220,10 @@ contains
             mixing_type, L0, chiT, chiRho, gradr, r, P, T, rho, dV, Cp, opacity, &
             scale_height, gradL, grada, conv_vel, D, Y_face, gradT, tdc_num_iters, 1d99, &
             Eq_div_w, grav, .false., 1d0, 1d0, .false., energy, 0d0, ierr, gradr%val - gradL%val, &
-            mlt_vc_eff=mlt_vc_eff)
+            mlt_vc_eff=mlt_vc_eff, luminosity=face)
          if (ierr /= 0) call mesa_error(__FILE__, __LINE__, 'TDC stable-face solve failed')
+         if (.not. face%valid .or. face%info%use_time_averaged_convective_flux) &
+            call mesa_error(__FILE__, __LINE__, 'Missing instantaneous TDC luminosity relation')
          if (mlt_vc_eff%val /= conv_vel%val .or. any(mlt_vc_eff%d1Array /= conv_vel%d1Array)) &
             call mesa_error(__FILE__, __LINE__, 'Instantaneous TDC velocity mismatch')
          if (j == 1) then
@@ -459,11 +462,12 @@ contains
       use tdc, only: get_TDC_solution
       use tdc_support, only: tdc_info, compute_Q, convert
       type(tdc_info) :: info
+      type(TDC_luminosity) :: face
       type(auto_diff_real_tdc) :: Zlb, Zub, Y, Q, Af
       type(auto_diff_real_star_order1) :: conv_vel, Y_face, shear_Y, shear_v
       real(dp), parameter :: shear_x(3) = [3d0 - sqrt(0.6d0), 3d0 + sqrt(0.6d0), 4.2d0]
       real(dp), parameter :: compression_x(3) = [0.8371993779332654d0, 1.6325775370269215d0, 3.9068799124264446d0]
-      real(dp) :: expected_Y, expected_Af, x, t, mean_A, dmean_dx, dY_dL
+      real(dp) :: expected_Y, expected_Af, x, t, mean_A, dmean_dx, dY_dL, dL, dL_dY
       integer :: i, j, ierr, tdc_num_iters
 
       info%report = .false.
@@ -564,6 +568,19 @@ contains
       call get_TDC_solution(info, 1d0, Zlb, Zub, conv_vel, Y_face, tdc_num_iters, 0d0, ierr, -4.25d0)
       if (ierr /= 0 .or. tdc_num_iters /= 0 .or. Y_face%val /= -4d0 .or. Y_face%d1Array(1) /= 1d0) &
          call mesa_error(__FILE__, __LINE__, 'Incorrect radiative TDC solution at extinction')
+      face%info = info
+      face%Y = Y_face%val
+      face%valid = .true.
+      dL = TDC_luminosity_correction(face, 0d0, dL_dY)
+      if (dL /= 0d0 .or. dL_dY /= 1d0) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect radiative slope at instantaneous extinction')
+
+      ! On the decreasing branch at Y = -3.5 keep the ordinary Newton correction.
+      face%info%L = -4.375d0
+      face%Y = -3.5d0
+      dL = TDC_luminosity_correction(face, 1d0, dL_dY)
+      if (dL /= 0d0 .or. dL_dY /= 0d0) &
+         call mesa_error(__FILE__, __LINE__, 'Nonzero extra luminosity on the decreasing TDC branch')
       info%A0 = 2d0
 
       ! The far active root can be within the bisection tolerance of Af = 0.
@@ -584,6 +601,54 @@ contains
       call check_TDC_root(info, Zlb, Zub, 0d0, 0d0, 1d0, 0.5d0)
       info%A0 = 0d0
       call check_TDC_root(info, Zlb, Zub, 3d0, 2d0, 1d0, 0.5d0)
+
+      ! Starting at rest, F(Y) = Y + Y*max(Y,0)/4. At Y = 2 the slope is 2.
+      ! Apply each correction from the same root, including a change to radiation.
+      face%info = info
+      face%info%L = 3d0
+      face%Y = 2d0
+      face%valid = .true.
+      ! The thermal response uses the slope at the proposed Y, here 4, -2 and 2.
+      ! The stellar Newton step already includes 2*dY. Only the excess remains.
+      dL = TDC_luminosity_correction(face, 2d0, dL_dY)
+      if (abs(dL - 1d0) > 1d-12 .or. abs(dL_dY - 3d0) > 1d-12) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect extra TDC luminosity during growth')
+      dL = TDC_luminosity_correction(face, -4d0, dL_dY)
+      if (abs(dL - 3d0) > 1d-12 .or. abs(dL_dY - 1d0) > 1d-12) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect extra TDC luminosity across Y = 0')
+      dL = TDC_luminosity_correction(face, 0d0, dL_dY)
+      if (dL /= 0d0 .or. abs(dL_dY - 2d0) > 1d-12) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect TDC luminosity or slope at zero correction')
+
+      ! Halving gradr - gradL doubles the stellar increment and slope at the same proposed Y = 4.
+      face%superad_reduction_factor = 2d0
+      dL = TDC_luminosity_correction(face, 2d0, dL_dY)
+      if (abs(dL - 2d0) > 1d-12 .or. abs(dL_dY - 6d0) > 1d-12) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect TDC luminosity correction with reduced superadiabaticity')
+      face%superad_reduction_factor = 1d0
+
+      ! With the final speed F(Y) = Y + Y*max(Y,0)/2. From Y = 2 to 4,
+      ! the tangent gives 6 and the luminosity increases from 4 to 12.
+      face%info%use_time_averaged_convective_flux = .false.
+      face%info%L = 4d0
+      dL = TDC_luminosity_correction(face, 2d0, dL_dY)
+      if (abs(dL - 2d0) > 1d-12 .or. abs(dL_dY - 5d0) > 1d-12) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect instantaneous TDC luminosity correction')
+      face%info%max_flux_amplitude = 1.5d0
+      dL = TDC_luminosity_correction(face, 2d0, dL_dY)
+      if (dL /= 0d0 .or. dL_dY /= 0d0) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect instantaneous TDC correction above the velocity cap')
+
+      ! A radiative Cox solution has no efficiency for the proposed growth.
+      ! Keep the Newton increment and omit the extra thermal correction.
+      face%info = info
+      face%info%include_mlt_corr_to_TDC = .true.
+      face%info%Gamma = -1d99
+      face%info%L = -2d0
+      face%Y = -2d0
+      dL = TDC_luminosity_correction(face, 4d0, dL_dY)
+      if (dL /= 0d0 .or. dL_dY /= 0d0) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect TDC tangent across the radiative boundary')
 
       ! With Gamma = 1 and Y = 4 the limiter saturates. Radiative damping
       ! gives A' = sqrt(2/3)/2 - ln(2)*A, independent of Y near this root.

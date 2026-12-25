@@ -211,6 +211,99 @@ The profile column ``mlt_Y_face`` gives the TDC solution for
 change the gradient and final speed. The control applies to local TDC
 and has no effect on steady MLT, RSP or RSP2.
 
+With either speed, the default correction uses the local slope of the
+luminosity curve to convert the Newton correction in luminosity to a change in
+:math:`\mathcal{Y}`. It then evaluates the luminosity at the proposed
+gradient. The difference from the tangent gives an extra luminosity
+that heats one cell and cools its neighbor.
+
+At fixed density and composition, an extra outward luminosity
+:math:`\delta L_k` at face :math:`k` changes the temperature of cell
+:math:`k` according to
+
+.. math::
+
+   \delta\ln T_k =
+   \frac{\theta_k \Delta t}{\Delta m_k c_{V,k} T_k}
+   (\delta L_{k+1} - \delta L_k).
+
+Here :math:`\theta_k` is the weight of the trial luminosity in the energy
+equation. It is one without time centering. The two cell temperatures
+set the gradient at their common face. Linearizing this response at the
+proposed gradient couples each face to its two neighbors. The solver
+uses one tridiagonal solve to update the luminosity and temperature
+corrections together. Each trial then evaluates the full stellar equations
+and solves for :math:`\mathcal{Y}` as usual.
+
+When :ref:`reference/controls:use_superad_reduction` divides
+:math:`\nabla_{\rm rad}-\nabla_{\rm L}` by a fixed factor, the solver uses
+the second TDC solution. It multiplies the luminosity increment and both
+slopes by that factor to recover stellar luminosities. If the factor
+varies with the trial, the solver keeps the ordinary Newton correction.
+
+The solver keeps the ordinary Newton correction at a face if the luminosity
+slope is nonpositive at either gradient. For instantaneous flux it also
+keeps the ordinary correction if the velocity cap applies at either
+gradient. For averaged flux the luminosity equation already includes the cap.
+
+Set :ref:`reference/controls:turb_use_nonlinear_L_correction`
+to ``.false.`` to apply the Newton correction directly to the luminosity.
+The independent control :ref:`reference/controls:TDC_use_time_averaged_convective_flux`
+selects the mean speed when true and :math:`w_{\rm flux}=w(\Delta t)` when false.
+
+Coupling the luminosity correction to composition
+------------------------------------------------
+
+During rapid burning, a small temperature change can alter the nuclear
+heating appreciably. Set :ref:`reference/controls:turb_couple_L_to_composition`
+to ``.true.`` to include the abundance response in the nonlinear luminosity
+correction. This experimental option is off by default. It requires the
+stellar solver to solve for composition together with the structure.
+
+The solver first computes :math:`\Delta\mathcal{Y}_{\rm N}` from the change
+in all the structure variables in the Newton step. For the TDC luminosity
+curve :math:`F(\mathcal{Y})=L-Q(\mathcal{Y})`, the extra luminosity at
+fixed structure is
+
+.. math::
+
+   F(\mathcal{Y}+\Delta\mathcal{Y}_{\rm N})-F(\mathcal{Y})
+   - F'(\mathcal{Y})\,\Delta\mathcal{Y}_{\rm N}.
+
+The last term removes the change already included in the Newton step.
+The tridiagonal solve above gives the extra changes :math:`z` in
+:math:`L` and :math:`\ln T` at fixed composition. How much do these
+changes disturb the energy balance during burning?
+
+Let :math:`R_{E,k}` be the scaled energy residual in cell :math:`k` and
+:math:`J_{E,k}` its row in the stellar Jacobian. The ordinary Newton
+step :math:`p` satisfies :math:`R_{E,k}+J_{E,k}p\simeq 0`. Adding
+:math:`z` leaves a predicted residual :math:`J_{E,k}z`. The solver
+includes the abundance response if any cell satisfies
+
+.. math::
+
+   |J_{E,k}z| >
+   \max\left(\epsilon_{\rm max},\,
+       |R_{E,k}| + \sum_j |J_{E,kj}p_j|\right).
+
+Here :math:`\epsilon_{\rm max}` is the current maximum residual tolerance.
+The sum includes all variables in the cell and its two neighbors.
+Taking absolute values before summing accounts for large terms that
+nearly cancel during burning.
+
+In that case the solver starts from the original Newton step and uses
+the energy and abundance rows to compute the extra changes in
+:math:`L`, :math:`\ln T` and :math:`X_i` together. It reuses the TDC
+luminosity and slope at the proposed gradient. The extra changes
+satisfy :math:`\sum_i\delta X_i=0` in each cell.
+
+If a trial fails the line search, the solver can also correct the
+abundances at fixed structure before shortening the step. A face with
+zero mixing separates two regions that the solver can treat in parallel.
+The corrected trial must pass the same residual test. The solver
+then takes another Newton iteration before accepting the model.
+
 Root selection
 --------------
 

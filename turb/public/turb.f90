@@ -22,6 +22,7 @@ module turb
    use num_lib
    use utils_lib
    use auto_diff
+   use tdc_support, only: tdc_info
 
    implicit none
 
@@ -29,8 +30,18 @@ module turb
    public :: set_thermohaline
    public :: set_mlt
    public :: set_tdc
+   public :: TDC_luminosity_correction
    public :: set_TDC_LNA
    public :: set_semiconvection
+
+   ! The luminosity relation at one face before a Newton correction.
+   type, public :: TDC_luminosity
+      type(tdc_info) :: info
+      real(dp) :: Y, gradT
+      real(dp) :: dY_struct_dlnT_m1, dY_struct_dlnT_00
+      real(dp) :: superad_reduction_factor = 1d0
+      logical :: valid = .false.
+   end type TDC_luminosity
 
    contains
 
@@ -117,13 +128,14 @@ module turb
    !! @param have_structure_constraint False disables structural root selection. Defaults to present(Y_structure).
    !! @param use_time_averaged_convective_flux Use the mean turbulent speed in the luminosity equation.
    !! @param mlt_vc_eff Convective velocity for heat transport (cm/s), zero when TDC_alpha_C is zero.
+   !! @param luminosity Face inputs for a finite change in luminosity at fixed TDC coefficients.
    subroutine set_TDC( &
             conv_vel_start, mixing_length_alpha, Lambda, TDC_alpha_D, TDC_alpha_R, TDC_alpha_Pt, dt, cgrav, m, report, &
             mixing_type, scale, chiT, chiRho, gradr, r, P, T, rho, dV, Cp, opacity, &
             scale_height, gradL, grada, conv_vel, D, Y_face, gradT, tdc_num_iters, &
             max_conv_vel, Eq_div_w, grav, include_mlt_corr_to_TDC, TDC_alpha_C, &
             TDC_alpha_S, use_TDC_enthalpy_flux_limiter, energy, Y_face_guess, ierr, Y_structure, have_structure_constraint, &
-            use_time_averaged_convective_flux, mlt_vc_eff)
+            use_time_averaged_convective_flux, mlt_vc_eff, luminosity)
       use tdc
       use tdc_support
       real(dp), intent(in) :: conv_vel_start, TDC_alpha_D, TDC_alpha_R, TDC_alpha_Pt
@@ -136,6 +148,7 @@ module turb
       real(dp), intent(in), optional :: Y_structure
       logical, intent(in), optional :: have_structure_constraint, use_time_averaged_convective_flux
       type(auto_diff_real_star_order1), intent(out), optional :: mlt_vc_eff
+      type(TDC_luminosity), intent(out), optional :: luminosity
       type(auto_diff_real_star_order1),intent(out) :: conv_vel, Y_face, gradT, D
       integer, intent(out) :: tdc_num_iters, mixing_type, ierr
       type(tdc_info) :: info
@@ -238,6 +251,18 @@ module turb
          gradT = Y_face + gradL
       end if
       if (present(mlt_vc_eff)) mlt_vc_eff = vc_eff
+      if (present(luminosity)) then
+         luminosity%info = info
+         luminosity%Y = Y_face%val
+         luminosity%gradT = gradT%val
+         luminosity%valid = info%c0%val /= 0d0
+         ! For the instantaneous flux the velocity cap replaces the solution of Q = 0.
+         if (.not. info%use_time_averaged_convective_flux) then
+            if (conv_vel%val >= max_conv_vel) luminosity%valid = .false.
+            if (max_conv_vel < huge(1d0)*sqrt_2_div_3) &
+               luminosity%info%max_flux_amplitude = max_conv_vel/sqrt_2_div_3
+         end if
+      end if
       D = conv_vel*Lambda/3d0     ! diffusion coefficient [cm^2/sec]
       if (conv_vel > 0d0) then
          mixing_type = convective_mixing
@@ -245,6 +270,63 @@ module turb
          mixing_type = no_mixing
       end if
    end subroutine set_TDC
+
+   ! Apply the Newton correction in Y, then evaluate the luminosity on the
+   ! same curve F(Y) = L - Q(Y). The tangent alone can greatly overestimate
+   ! the inward luminosity when the correction takes a face through extinction.
+   ! The two neighboring temperatures respond to the change in luminosity.
+   ! Return the slope at the trial gradient for that thermal correction.
+   ! The stellar Newton step includes the tangent, so return only the
+   ! departure from it.
+   real(dp) function TDC_luminosity_correction(face, dY_N, dL_dY_trial) result(dL)
+      use tdc_support, only: tdc_coefficients, eval_xis
+      use tdc_search, only: compute_Q_with_coeffs
+      type(TDC_luminosity), intent(in) :: face
+      real(dp), intent(in) :: dY_N
+      real(dp), intent(out) :: dL_dY_trial
+      type(tdc_coefficients) :: coeffs
+      type(auto_diff_real_1var_order1) :: Y, Q, Af, A_flux, Y_trial, Q_trial, A_trial
+      real(dp) :: dL_dY
+
+      dL = 0d0
+      dL_dY_trial = 0d0
+      if (.not. face%valid) return
+      associate (info => face%info)
+         ! A radiative Cox solution provides no efficiency for growth.
+         if (face%Y > 0d0 .and. info%include_mlt_corr_to_TDC .and. info%Gamma%val <= 0d0) return
+         call eval_xis(info, coeffs)
+         Y%val = face%Y
+         Y%d1val1 = 1d0
+         call compute_Q_with_coeffs(info, coeffs, Y, Q, Af, A_flux)
+         dL_dY = -Q%d1val1
+         ! At instantaneous extinction set_TDC uses the radiative gradient.
+         if (.not. info%use_time_averaged_convective_flux .and. A_flux%val == 0d0) dL_dY = info%L0%val
+         ! A fixed reduction divides gradr - gradL by this factor. Convert
+         ! both slopes and the luminosity difference back to stellar units.
+         dL_dY = face%superad_reduction_factor*dL_dY
+         if (is_bad(dL_dY) .or. dL_dY <= 0d0) return
+
+         Y_trial%val = face%Y + dY_N
+         if (is_bad(Y_trial%val)) return
+         if (Y_trial%val == face%Y) then
+            dL_dY_trial = dL_dY
+            return
+         end if
+         if (Y_trial%val > 0d0 .and. info%include_mlt_corr_to_TDC .and. info%Gamma%val <= 0d0) return
+         Y_trial%d1val1 = 1d0
+         call compute_Q_with_coeffs(info, coeffs, Y_trial, Q_trial, Af, A_trial)
+         if (A_trial%val > info%max_flux_amplitude) return
+         if (.not. info%use_time_averaged_convective_flux .and. A_trial%val == 0d0) Q_trial%d1val1 = -info%L0%val
+         if (is_bad(Q_trial%val) .or. is_bad(Q_trial%d1val1)) return
+         if (Q_trial%d1val1 >= 0d0) return
+         dL_dY_trial = -face%superad_reduction_factor*Q_trial%d1val1
+         ! Radiation alone gives a linear relation. Otherwise subtract both
+         ! residuals so that a finite root tolerance cannot shift L at zero dY.
+         if (A_flux%val == 0d0 .and. A_trial%val == 0d0) return
+         dL = face%superad_reduction_factor*(Q%val - Q_trial%val)
+         dL = dL - dL_dY*dY_N
+      end associate
+   end function TDC_luminosity_correction
 
    !> Returns the luminosity residual and convective velocity equation for the
    !! static TDC linearization. Here A = conv_vel/sqrt(2/3).

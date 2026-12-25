@@ -173,13 +173,16 @@
          real(dp), pointer, dimension(:,:,:) :: ublk=>null(), dblk=>null(), lblk=>null()  ! (nvar,nvar,nz)
          real(dp), dimension(:,:,:), pointer :: lblkF=>null(), dblkF=>null(), ublkF=>null()  ! (nvar,nvar,nz)
 
+         type(TDC_luminosity), allocatable, target :: TDC_faces(:)
          logical :: report_rsp2_flux
+         logical :: couple_L_to_composition, corrected_xa
          integer :: rsp2_flux_equ_iter
          real(dp), allocatable :: rsp2_flux_jac(:,:,:), rsp2_flux_dx(:,:), rsp2_flux_L(:,:), &
             rsp2_flux_resid(:), rsp2_flux_scale(:), rsp2_flux_Y(:), rsp2_flux_gradL(:), &
             rsp2_flux_Peos(:), rsp2_flux_T(:), rsp2_flux_dY(:), rsp2_flux_linear(:)
 
          call do_solver_work()
+         nullify(s% TDC_L)
          if (associated(s% Chi_div_w_ad)) deallocate(s% Chi_div_w_ad, s% Eq_div_w_ad)
          ! Split it this way so we can guarantee cleanup() gets called once do_solver_work finishes
          ! Otherwise all the pointers will leak memory.
@@ -195,6 +198,15 @@
             err_msg = ''
 
             nz = s% nz
+            if (s% turb_use_nonlinear_L_correction .and. s% MLT_option == 'TDC' .and. &
+                  s% i_lum > 0 .and. s% i_lnT > 0 .and. .not. s% constant_L .and. &
+                  .not. (s% RSP_flag .or. s% RSP2_flag .or. s% use_other_mlt_results)) then
+               allocate(TDC_faces(nz))
+               s% TDC_L => TDC_faces
+            end if
+            ! A structure-only solve has no abundance rows in the Jacobian.
+            couple_L_to_composition = allocated(TDC_faces) .and. s% turb_couple_L_to_composition .and. &
+               s% species > 0 .and. nvar == s% nvar_hydro + s% species
             if (s% u_flag .and. .not. s% RSP2_flag .and. s% MLT_option == 'TDC' .and. &
                   s% TDC_alpha_M > 0d0 .and. s% TDC_include_eturb_in_energy_equation .and. &
                   s% i_dlnE_dt > 0 .and. s% i_dlnE_dt <= nvar) then
@@ -387,6 +399,8 @@
 
                if (report_rsp2_flux) call save_rsp2_flux_correction
 
+               if (allocated(TDC_faces)) call correct_TDC_luminosity
+
                call inspectB(s, nvar, soln, ierr)
                if (ierr /= 0) then
                   call oops('inspectB returned ierr')
@@ -555,6 +569,8 @@
                passed_tol_tests = &
                   (pass_resid_tests .and. pass_corr_tests_with_coeff) .or. &
                   (disabled_resid_tests .and. pass_corr_tests_without_coeff)
+               ! Test the size of an ordinary Newton correction before accepting the model.
+               if (corrected_xa) passed_tol_tests = .false.
 
                if (report_rsp2_flux) &
                   write(*,'(a,3(1x,i0),1x,l1,3(1x,es24.16e3))') 'RSP2_flux_iteration', &
@@ -768,6 +784,7 @@
             integer, intent(out) :: ierr
             call prepare_solver_matrix(nvar, xder, ierr)
             if (ierr /= 0) return
+            if (associated(s% TDC_L)) s% TDC_L%valid = .false.
             call eval_equations(s, nvar, ierr)
             if (ierr /= 0) return
             call s% other_after_solver_setmatrix(s% id, ierr)
@@ -788,6 +805,272 @@
             s% dblk(1:nvar,1:nvar,1:nz) => dblk1
             s% lblk(1:nvar,1:nvar,1:nz) => lblk1
          end subroutine prepare_solver_matrix
+
+
+         subroutine correct_TDC_luminosity
+            use const_def, only: ln10
+            use star_utils, only: unpack_residual_partials
+            use turb, only: TDC_luminosity_correction
+            real(dp) :: dlnT_dL(nz), dL(nz+1), lower(nz), upper(nz)
+            real(dp) :: dY_N, dL_dY(nz), dL_extra(nz), dlnT(nz), a, b, diag
+            real(dp) :: d_dm1(s% nvar_hydro), d_d00(s% nvar_hydro), d_dp1(s% nvar_hydro)
+            real(dp) :: dR_E, scale
+            integer :: k, iL, iT, iE, nh
+
+            if (.not. any(TDC_faces%valid)) return
+            iL = s% i_lum
+            iT = s% i_lnT
+            iE = s% i_dlnE_dt
+            nh = s% nvar_hydro
+
+            ! An extra outward luminosity dL(k) cools cell k and heats cell k-1.
+            ! At fixed density and composition the energy equation gives
+            ! dlnT(k) = dlnT_dL(k)*(dL(k+1) - dL(k)).
+            if (any(is_bad(s% Cv_for_partials(1:nz)))) return
+            if (any(s% Cv_for_partials(1:nz) <= 0d0)) return
+            dlnT_dL = s% dt/(s% dm(1:nz)*s% Cv_for_partials(1:nz)*s% T(1:nz))
+            if (s% using_velocity_time_centering .and. s% include_L_in_velocity_time_centering) then
+               where (s% lnT(1:nz)/ln10 <= s% max_logT_for_include_P_and_L_in_velocity_time_centering) &
+                  dlnT_dL = s% L_theta_for_velocity_time_centering*dlnT_dL
+            end if
+
+            ! Only the difference between the TDC curve and its tangent remains
+            ! to be applied. The stellar Newton correction includes the tangent.
+            dL_extra = 0d0
+            dL_dY = 0d0
+            lower = 0d0
+            upper = 0d0
+            !$OMP PARALLEL DO PRIVATE(k,dY_N,a,b,d_dm1,d_d00,d_dp1) SCHEDULE(dynamic,16)
+            do k = 2, nz
+               associate (face => TDC_faces(k))
+                  if (.not. face%valid) cycle
+                  ! Other transport prescriptions can replace the TDC gradient.
+                  if (face%Y /= s% Y_face(k) .or. face%gradT /= s% gradT_ad(k)%val) cycle
+                  a = -face%dY_struct_dlnT_m1*dlnT_dL(k-1)
+                  b = face%dY_struct_dlnT_00*dlnT_dL(k)
+                  if (is_bad(a) .or. is_bad(b)) cycle
+                  if (a < 0d0 .or. b < 0d0) cycle
+                  ! Changes in temperature and density can nearly cancel the luminosity term in dY.
+                  call unpack_residual_partials(s, k, nh, s% i_equL, s% Y_face_ad(k), d_dm1, d_d00, d_dp1)
+                  dY_N = dot_product(d_dm1,s% x_scale(1:nh,k-1)*soln(1:nh,k-1)) + &
+                         dot_product(d_d00,s% x_scale(1:nh,k)*soln(1:nh,k))
+                  if (k < nz) dY_N = dY_N + dot_product(d_dp1,s% x_scale(1:nh,k+1)*soln(1:nh,k+1))
+                  dL_extra(k) = TDC_luminosity_correction(face, dY_N, dL_dY(k))
+                  lower(k) = dL_dY(k)*a
+                  upper(k) = dL_dY(k)*b
+               end associate
+            end do
+            !$OMP END PARALLEL DO
+
+            ! Linearize the thermal response at the proposed gradient. Each
+            ! interior row has coefficients -a, 1+a+b, -b. The surface and
+            ! central luminosities have no extra correction.
+            dL(1:nz) = dL_extra
+            dL(nz+1) = 0d0
+            do k = 2, nz
+               a = lower(k)
+               b = upper(k)
+               diag = 1d0 + a*(1d0-upper(k-1)) + b
+               upper(k) = b/diag
+               dL(k) = (dL(k) + a*dL(k-1))/diag
+            end do
+            do k = nz-1, 2, -1
+               dL(k) = dL(k) + upper(k)*dL(k+1)
+            end do
+
+            if (any(is_bad(dL))) return
+            ! The Jacobian includes the column scales. Form both corrections
+            ! in solver units before testing the linearized energy equation.
+            dlnT = dlnT_dL*(dL(2:nz+1)-dL(1:nz))/s% x_scale(iT,1:nz)
+            dL(1:nz) = dL(1:nz)/s% x_scale(iL,1:nz)
+
+            if (couple_L_to_composition) then
+               ! Newton canceled the energy residual to first order. The
+               ! extra luminosity and temperature changes leave dR_E = J_E z.
+               do k = 1, nz
+                  dR_E = dblk(iE,iL,k)*dL(k) + dblk(iE,iT,k)*dlnT(k)
+                  if (k > 1) dR_E = dR_E + lblk(iE,iL,k)*dL(k-1) + lblk(iE,iT,k)*dlnT(k-1)
+                  if (k < nz) dR_E = dR_E + ublk(iE,iL,k)*dL(k+1) + ublk(iE,iT,k)*dlnT(k+1)
+                  if (abs(dR_E) <= max(tol_max_residual,abs(equ(iE,k)))) cycle
+
+                  ! Large terms can cancel during burning. As in report_matrix_residual,
+                  ! sum their magnitudes. Include the abundance response if dR_E
+                  ! exceeds the entire energy balance in any cell.
+                  scale = abs(equ(iE,k)) + dot_product(abs(dblk(iE,:,k)),abs(soln(:,k)))
+                  if (k > 1) scale = scale + dot_product(abs(lblk(iE,:,k)),abs(soln(:,k-1)))
+                  if (k < nz) scale = scale + dot_product(abs(ublk(iE,:,k)),abs(soln(:,k+1)))
+                  if (abs(dR_E) <= scale) cycle
+                  ! Reuse the TDC curve and start from the original Newton direction.
+                  call correct_TDC_L_and_composition(dL_extra, dL_dY)
+                  return
+               end do
+            end if
+
+            ! Apply the same damping to both changes in adjust_correction.
+            do k = 1, nz
+               soln(iL,k) = soln(iL,k) + dL(k)
+               soln(iT,k) = soln(iT,k) + dlnT(k)
+            end do
+         end subroutine correct_TDC_luminosity
+
+
+         subroutine correct_TDC_L_and_composition(dL_extra, dL_dY)
+            real(dp), intent(in) :: dL_extra(nz), dL_dY(nz)
+            real(dp), allocatable :: lower(:,:,:), diag(:,:,:), upper(:,:,:), d(:,:), z(:,:)
+            integer :: k, i, j, iL, iT, n, row, info
+            integer :: cols(s% species+2), rows(s% species+1)
+            logical :: used_spike
+
+            iL = s% i_lum
+            iT = s% i_lnT
+            j = s% nvar_hydro + 1
+            n = s% species + 2
+            cols = [iL, iT, (i, i=j,nvar)]
+            rows = [s% i_dlnE_dt, (i, i=j,nvar)]
+            allocate(lower(n,n,nz),diag(n,n,nz),upper(n,n,nz),d(n,nz),z(n,nz),stat=info)
+            if (info /= 0) return
+
+            ! An extra outward luminosity dL(k) cools cell k and heats cell k-1.
+            ! Keep the linearized energy and abundance equations in balance.
+            ! The stellar Jacobian already includes the variable scales.
+            d = 0d0
+            !$OMP PARALLEL DO PRIVATE(k,row) SCHEDULE(static)
+            do k = 1, nz
+               lower(2:, :, k) = lblk(rows,cols,k)
+               diag(2:, :, k) = dblk(rows,cols,k)
+               upper(2:, :, k) = ublk(rows,cols,k)
+
+               ! Replace the most abundant isotope's row by sum(delta X) = 0.
+               row = 2 + maxloc(s% xa(:,k),dim=1)
+               lower(row,:,k) = 0d0
+               diag(row,1:2,k) = 0d0
+               diag(row,3:,k) = s% x_scale(j:nvar,k)
+               upper(row,:,k) = 0d0
+
+               ! No extra luminosity at the surface or where TDC is inactive.
+               lower(1,:,k) = 0d0
+               diag(1,:,k) = 0d0
+               diag(1,1,k) = 1d0
+               upper(1,:,k) = 0d0
+
+               ! Linearize the thermal response at the same proposed gradient.
+               if (k == 1 .or. dL_dY(k) == 0d0) cycle
+               d(1,k) = dL_extra(k)/s% x_scale(iL,k)
+               lower(1,2,k) = -dL_dY(k)*TDC_faces(k)%dY_struct_dlnT_m1*s% x_scale(iT,k-1)/s% x_scale(iL,k)
+               diag(1,2,k) = -dL_dY(k)*TDC_faces(k)%dY_struct_dlnT_00*s% x_scale(iT,k)/s% x_scale(iL,k)
+            end do
+            !$OMP END PARALLEL DO
+            lower(:,:,1) = 0d0
+            upper(:,:,nz) = 0d0
+
+            call partitioned_lu_solve(n,nz,lower,diag,upper,d,z,info,energy_row=2,used_partitioning=used_spike)
+            if (info /= 0) return
+            if (any(is_bad(z))) return
+
+            ! Apply the same damping to all three changes in adjust_correction.
+            do k = 1, nz
+               soln(cols,k) = soln(cols,k) + z(:,k)
+            end do
+         end subroutine correct_TDC_L_and_composition
+
+
+         subroutine correct_abundances(R0, dR, coeff, f_target, changed)
+            real(dp), intent(in) :: R0(s% species,nz), dR(s% species,nz), coeff, f_target
+            logical, intent(out) :: changed
+            integer :: first, last, k, i, j, ns, n, col, diag, row, info
+            integer, allocatable :: piv(:)
+            real(dp), allocatable :: band(:,:), z(:,:)
+            real(dp) :: jac(s% species,s% species), xa(s% species), f_min
+            logical :: updated(nz)
+
+            j = s% nvar_hydro + 1
+            ns = s% species
+            diag = 2*ns + 1
+            allocate(z(ns,nz),piv(ns*nz))
+            ! At fixed structure, restore the abundance residual predicted by
+            ! the stellar Jacobian. The same matrix includes burning and mixing.
+            z = R0 + coeff*dR - equ(j:,1:nz)
+            updated = .false.
+            changed = .false.
+
+            ! A face with zero mixing separates two independent abundance solves.
+            ! Start each solve at the first cell of its region.
+            !$OMP PARALLEL DO PRIVATE(last,k,i,n,col,row,info,band,jac,xa) SCHEDULE(dynamic,1)
+            regions: do first = 1, nz
+               if (first > 1) then
+                  if (s% d_dxdt_mix_dxp1(first-1) /= 0d0) cycle regions
+               end if
+               last = first
+               do while (last < nz)
+                  if (s% d_dxdt_mix_dxp1(last) == 0d0) exit
+                  last = last + 1
+               end do
+               if (all(z(:,first:last) == 0d0)) cycle regions
+
+               n = ns*(last-first+1)
+               if (first == last) then
+                  jac = dblk(j:,j:,first)
+                  i = maxloc(s% xa(:,first),dim=1)
+                  jac(i,:) = s% x_scale(j:,first)
+                  z(i,first) = 0d0
+                  call dgetrf(ns,ns,jac,ns,piv(ns*(first-1)+1:ns*last),info)
+                  if (info == 0) call dgetrs('N',ns,1,jac,ns,piv(ns*(first-1)+1:ns*last),z(:,first),ns,info)
+               else
+                  ! Mixing couples only the same isotope in adjacent cells.
+                  ! The half bandwidth is therefore the number of species.
+                  allocate(band(3*ns+1,n),stat=info)
+                  if (info /= 0) cycle regions
+                  band = 0d0
+                  do k = first, last
+                     row = maxloc(s% xa(:,k),dim=1)
+                     z(row,k) = 0d0
+                     do i = 1, ns
+                        col = ns*(k-first)+i
+                        band(diag+1-i:diag+ns-i,col) = dblk(j:,j+i-1,k)
+                        ! Replace the most abundant isotope's row by sum(delta X) = 0.
+                        band(diag+row-i,col) = s% x_scale(j+i-1,k)
+                        if (i == row) cycle
+                        if (k > first) band(diag+ns,col-ns) = lblk(j+i-1,j+i-1,k)
+                        if (k < last) band(diag-ns,col+ns) = ublk(j+i-1,j+i-1,k)
+                     end do
+                  end do
+                  call DGBTRF(n,n,ns,ns,band,3*ns+1,piv(ns*(first-1)+1:ns*last),info)
+                  if (info == 0) call DGBTRS('N',n,ns,ns,1,band,3*ns+1, &
+                     piv(ns*(first-1)+1:ns*last),z(:,first:last),n,info)
+                  deallocate(band)
+               end if
+
+               ! Apply the coupled correction as a whole or leave the region unchanged.
+               if (info /= 0 .or. any(is_bad(z(:,first:last)))) cycle regions
+               do k = first, last
+                  z(:,k) = s% x_scale(j:,k)*z(:,k)
+                  xa = s% xa_start(:,k) + (s% solver_dx(j:,k) + z(:,k))
+                  if (minval(xa) < -epsilon(1d0) .or. maxval(xa) > 1d0+epsilon(1d0)) cycle regions
+               end do
+               updated(first:last) = .true.
+            end do regions
+            !$OMP END PARALLEL DO
+
+            if (.not. any(updated)) return
+            ! Skip the trial if unchanged rows already exceed the allowed residual.
+            ! Viscous work can depend on cells beyond the immediate neighbors.
+            f_min = 0d0
+            do k = 1, nz
+               if (updated(k)) cycle
+               if (s% TDC_alpha_M == 0d0 .and. .not. any(updated(max(1,k-1):min(nz,k+1)))) &
+                  f_min = f_min + equ(s% i_dlnE_dt,k)*equ(s% i_dlnE_dt,k)
+               do i = j, nvar
+                  f_min = f_min + equ(i,k)*equ(i,k)
+               end do
+            end do
+            if (f_min/2 > f_target) return
+
+            do k = 1, nz
+               if (.not. updated(k)) cycle
+               s% solver_dx(j:,k) = s% solver_dx(j:,k) + z(:,k)
+            end do
+            changed = .true.
+         end subroutine correct_abundances
 
 
          subroutine adjust_correction( &
@@ -813,6 +1096,9 @@
                rhs1, rhs2, tmplam, fold, min_corr_coeff
             real(dp) :: f_target
             logical :: skip_eval_f, dbg_adjust
+            integer :: j
+            real(dp) :: f_xa
+            real(dp), allocatable :: R0(:,:), dR(:,:)
 
             real(dp), parameter :: alf = 1d-2  ! ensures sufficient decrease in f
 
@@ -864,13 +1150,28 @@
                   s% model_number, f
             end if
 
+            corrected_xa = .false.
+            if (couple_L_to_composition .and. .not. skip_eval_f .and. s% solver_iter < max_tries) then
+               ! A corrected trial requires another ordinary Newton iteration.
+               ! Save the linear prediction along the actual stellar correction.
+               j = s% nvar_hydro + 1
+               allocate(R0(s% species,nz),dR(s% species,nz))
+               !$OMP PARALLEL DO SCHEDULE(static)
+               do k = 1, nz
+                  R0(:,k) = equ(j:,k)
+                  dR(:,k) = matmul(dblk(j:,:,k),soln(:,k))
+                  if (k > 1) dR(:,k) = dR(:,k) + matmul(lblk(j:,:,k),soln(:,k-1))
+                  if (k < nz) dR(:,k) = dR(:,k) + matmul(ublk(j:,:,k),soln(:,k+1))
+               end do
+               !$OMP END PARALLEL DO
+            end if
+
          search_loop: do iter = 1, 1000
 
                coeff = max(min_corr_coeff, alam)
                s% solver_adjust_iter = iter
 
                call apply_coeff(nvar, nz, dxsave, soln, coeff, skip_eval_f)
-
                call do_equations(ierr)
                if (report_rsp2_flux) call report_rsp2_flux_trial(coeff, ierr)
                if (ierr /= 0) then
@@ -918,6 +1219,32 @@
                f_target = max(fold/2, fold + alf*coeff*slope)
                if (f <= f_target) then
                   return  ! sufficient decrease in f
+               end if
+
+               ! Try to recover the nuclear and mixing balance before shortening the step.
+               if (allocated(dR)) then
+                  call correct_abundances(R0,dR,coeff,f_target,corrected_xa)
+                  if (corrected_xa) then
+                     call do_equations(ierr)
+                     if (ierr == 0) then
+                        f_xa = eval_f(nvar,nz,equ)
+                        if (f_xa <= f_target) then
+                           f = f_xa
+                           return
+                        end if
+                     end if
+                     ierr = 0
+                     corrected_xa = .false.
+                     ! Backtracking starts from dxsave. Restore the ordinary trial at the minimum.
+                     if (alam <= min_corr_coeff) then
+                        call apply_coeff(nvar, nz, dxsave, soln, coeff, .false.)
+                        call do_equations(ierr)
+                        if (ierr /= 0) then
+                           err_msg = 'failed to restore trial after abundance correction'
+                           exit search_loop
+                        end if
+                     end if
+                  end if
                end if
 
                if (alam <= min_corr_coeff) then

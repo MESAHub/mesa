@@ -305,6 +305,7 @@ contains
       type(auto_diff_real_star_order1), intent(out), optional :: mixing_length
       real(dp), intent(out), optional :: mlt_vc_eff
       real(dp), intent(in), optional :: min_TDC_L_scale
+      type(TDC_luminosity), pointer :: luminosity
 
       type(auto_diff_real_star_order1) :: &
          Pr, Pg, grav, Hp_for_mlt, Lambda, legacy_Lambda, mixing_length_alpha_ad, gradL, tdc_gradL, beta, &
@@ -492,6 +493,8 @@ contains
          Y_structure = 0d0
          if (have_structure_constraint) Y_structure = gradT_structure%val - tdc_gradL%val
 
+         nullify(luminosity)
+         if (associated(s% TDC_L)) luminosity => s% TDC_L(k)
          call set_TDC(&
             conv_vel_start, mixing_length_alpha_ad, Lambda, s%TDC_alpha_D, s%TDC_alpha_R, s%TDC_alpha_Pt, &
             s%dt, cgrav, m, report, &
@@ -499,7 +502,7 @@ contains
             Hp_for_mlt, tdc_gradL, grada, conv_vel, D, Y_face, gradT, s%tdc_num_iters(k), max_conv_vel, &
             Eq_div_w, grav, &
             s% include_mlt_corr_to_TDC, s% TDC_alpha_C, s% TDC_alpha_S, s% use_TDC_enthalpy_flux_limiter, energy, &
-            Y_face_guess, ierr, Y_structure, have_structure_constraint, use_time_averaged_convective_flux, vc_eff)
+            Y_face_guess, ierr, Y_structure, have_structure_constraint, use_time_averaged_convective_flux, vc_eff, luminosity)
          s% dvc_dt_TDC(k) = (conv_vel%val - conv_vel_start) / s%dt
 
             if (ierr /= 0) then
@@ -512,7 +515,7 @@ contains
          ! limit, or when a density inversion is expected to happen.
          ! This is meant as an implicit alternative to okay_to_reduce_gradT_excess
          ! TDC turbulence can persist at negative Y_face.
-         if (s% use_superad_reduction .and. conv_vel > 0d0) then
+         if (s% use_superad_reduction .and. vc_eff > 0d0) then
             call set_superad_reduction
             if (Gamma_factor > 1d0) then
                call set_TDC(&
@@ -522,13 +525,27 @@ contains
                   Hp_for_mlt, tdc_gradL, grada, conv_vel, D, Y_face, gradT, s%tdc_num_iters(k), max_conv_vel, &
                   Eq_div_w, grav, &
                   s% include_mlt_corr_to_TDC, s% TDC_alpha_C, s% TDC_alpha_S, s% use_TDC_enthalpy_flux_limiter, energy, &
-                  Y_face_guess, ierr, Y_structure, have_structure_constraint, use_time_averaged_convective_flux, vc_eff)
+                  Y_face_guess, ierr, Y_structure, have_structure_constraint, use_time_averaged_convective_flux, vc_eff, luminosity)
                s% dvc_dt_TDC(k) = (conv_vel%val - conv_vel_start) / s%dt
                if (ierr /= 0) then
                   if (s% report_ierr) write(*,*) 'ierr from set_TDC when using superad_reduction'
                   return
                end if
+               if (associated(luminosity)) then
+                  ! The luminosity correction assumes a fixed reduction during the Newton step.
+                  luminosity%superad_reduction_factor = Gamma_factor%val
+                  if (any(Gamma_factor%d1Array /= 0d0)) luminosity%valid = .false.
+               end if
             end if
+         end if
+
+         ! Save the temperature derivatives of Y_structure for the luminosity correction.
+         if (associated(luminosity)) then
+            luminosity%valid = luminosity%valid .and. have_structure_constraint
+            ! The reduced gradr no longer corresponds to the stellar luminosity.
+            if (abs(luminosity%info%L0%val*gradr%val - s% L(k)) > 1d-9*abs(s% L(k))) luminosity%valid = .false.
+            luminosity%dY_struct_dlnT_m1 = gradT_structure%d1Array(i_lnT_m1) - tdc_gradL%d1Array(i_lnT_m1)
+            luminosity%dY_struct_dlnT_00 = gradT_structure%d1Array(i_lnT_00) - tdc_gradL%d1Array(i_lnT_00)
          end if
 
       else if (gradr > gradL) then
