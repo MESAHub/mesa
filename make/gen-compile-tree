@@ -67,18 +67,18 @@ def process_file(filename: Path):
         for line in fh:
             line = line.strip()
 
-            m = re.fullmatch(r"module\s+([^\s!]*)\s*(!.*)?", line)
+            m = re.fullmatch(r"module\s+([^\s!]*)\s*(!.*)?", line, re.IGNORECASE)
             if m:
                 current_mod = m.group(1).lower()
                 output_files.add(f"{build_dir_ref}/modules/{current_mod}.mod")
                 continue
 
-            m = re.match(r"module\s+(subroutine|function)", line)
+            m = re.match(r"module\s+(subroutine|function)", line, re.IGNORECASE)
             if m:
                 output_files.add(f"{build_dir_ref}/modules/{current_mod}.smod")
                 continue
 
-            m = re.match(r"use\s+([^\s,]*)", line)
+            m = re.match(r"use\s+([^\s,]*)", line, re.IGNORECASE)
             if m:
                 try:
                     dependencies.add(mod_files[f"{m.group(1).lower()}.mod"])
@@ -88,14 +88,14 @@ def process_file(filename: Path):
                     )
                 continue
 
-            m = re.fullmatch(r"submodule\s+\((?:[^:]*:)*([^\)])\)\s+(.*)", line)
+            m = re.fullmatch(r"submodule\s+\((?:[^:]*:)*([^\)])\)\s+(.*)", line, re.IGNORECASE)
             if m:
                 current_mod = m.group(2).lower()
                 dependencies.add(f"{build_dir_ref}/modules/{m.group(1).lower()}.smod")
                 output_files.add(f"{build_dir_ref}/modules/{current_mod}.mod")
                 continue
 
-            m = re.match("#?include (?:'|\")([^'\"]*)(?:'|\")", line)
+            m = re.match("#?include (?:'|\")([^'\"]*)(?:'|\")", line, re.IGNORECASE)
             if m:
                 try:
                     include_data = includes[m.group(1)]
@@ -104,8 +104,8 @@ def process_file(filename: Path):
 
                 handles.append(fh)
                 dependencies.add(include_data.ref_location)
-                fh = iter(include_data.real_location.read_text().splitlines())
-                continue
+                handles.append(iter(include_data.real_location.read_text().splitlines()))
+                break
 
     return Node(
         output_files,
@@ -132,7 +132,7 @@ def write_results(data, is_generated):
         module_dir = f"{build_dir_ref}/modules"
         scratch_dir = f"{build_dir_ref}/scratch"
 
-        if filename.suffix == ".f90":
+        if filename.suffix.lower() == ".f90":
             compiler = "FCOMPILE"
             module_compiler = "FCOMPILE_MODULE"
         else:
