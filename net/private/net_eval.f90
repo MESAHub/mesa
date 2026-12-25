@@ -141,7 +141,7 @@
          n% eta = eta
          n% d_eta_dlnT = d_eta_dlnT
          n% d_eta_dlnRho = d_eta_dlnRho
-         n% rate_factors = rate_factors
+         n% rate_factors = rate_factors(1:num_reactions)
 
          if (n% logT < rattab_tlo) then  ! clip to table so can eval beta decays
             n% logT = rattab_tlo

@@ -102,7 +102,7 @@
          if(.not.allocated(n% rate_raw_dT)) allocate(n% rate_raw_dT(num_reactions))
          if(.not.allocated(n% rate_raw_dRho)) allocate(n% rate_raw_dRho(num_reactions))
 
-         if(.not.allocated(n% rate_factors)) allocate(n% rate_factors(num_reactions))
+         if(.not.allocated(n% rate_factors)) allocate(n% rate_factors(n% g% num_reactions))
 
          if(.not.allocated(n% y)) allocate(n% y(num_isos))
          if(.not.allocated(n% x)) allocate(n% x(num_isos))
