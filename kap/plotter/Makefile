@@ -8,8 +8,8 @@ BINTYPE := executable
 
 include $(MAKE_DIR)/Makefile
 
-$(MODULE_PATH_kap-plotter)/kap_plotter.dat: $(OBJ_OUT)
-	cd $(MODULE_PATH_kap-plotter); ../../$(OBJ_OUT)
+$(MODULE_PATH_kap-plotter)/kap_plotter.dat: $(OBJ_OUT) $(MODULE_PATH_kap-plotter)/inlist_plotter
+	cd $(MODULE_PATH_kap-plotter); $(abspath $<)
 
 kap-plot: $(MODULE_PATH_kap-plotter)/kap_plotter.dat
 	cd $(MODULE_PATH_kap-plotter); ./plotter.py
