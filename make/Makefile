@@ -44,7 +44,7 @@ ifeq ($(NOCOMPILE),)
   endif
 
   define module-targets
-  $(MODULE_NAME): $(OBJ_OUT) $(INSTALL_INCLUDES_BUILD)
+  $(MODULE_NAME): $(OBJ_OUT) $(INSTALL_INCLUDES_BUILD) $(DATA_DIR)/version_number
 
   $(MODULE_NAME)-install: $(INSTALL_COMMANDS)
 

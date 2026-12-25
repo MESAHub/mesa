@@ -7,9 +7,7 @@ MAKE_DIR ?= make
 MAKEFLAGS += --no-builtin-rules
 MAKEFLAGS += --no-builtin-variables
 
-NOCOMPILE := $(or \
-  $(filter clean,$(MAKECMDGOALS)), \
-)
+NOCOMPILE := $(if $(filter-out clean %-clean version-number,$(MAKECMDGOALS)),,$(MAKECMDGOALS))
 
 include $(MAKE_DIR)/build-settings.mk
 include $(MAKE_DIR)/helpers.mk
