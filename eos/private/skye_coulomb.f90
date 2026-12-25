@@ -66,7 +66,6 @@ module skye_coulomb
       character(len=128), intent(in) :: Skye_solid_mixing_rule
 
       integer :: IX
-      integer :: LIQSOL
       real(dp) :: Zmean, Z2mean, Z52, Z53, Z321
       type(auto_diff_real_2var_order3) :: GAME, RS, DENS, Smix, F_phase_independent
       type(auto_diff_real_2var_order3) :: kT, dF_sol, dF_liq
@@ -103,13 +102,8 @@ module skye_coulomb
 
 
       ! Compute free energy correction for liquid and solid phase.
-      LIQSOL = 0
-      dF_liq = nonideal_corrections_phase(NMIX,AY,AZion,ACMI,min_gamma_for_solid, max_gamma_for_liquid,&
-          Skye_solid_mixing_rule, temp,abar,GAME,RS,LIQSOL,Zmean, Z2mean, Z52, Z53, Z321)
-
-      LIQSOL = 1
-      dF_sol = nonideal_corrections_phase(NMIX,AY,AZion,ACMI,min_gamma_for_solid, max_gamma_for_liquid,&
-          Skye_solid_mixing_rule, temp,abar,GAME,RS,LIQSOL,Zmean, Z2mean, Z52, Z53, Z321)
+      call nonideal_corrections_by_phase(NMIX,AY,AZion,ACMI,min_gamma_for_solid, max_gamma_for_liquid,&
+          Skye_solid_mixing_rule, temp,GAME,RS,Zmean, Z2mean, Z52, Z53, Z321, dF_liq, dF_sol)
 
       ! Add electron exchange-correlation energy
       dF_liq = dF_liq + F_phase_independent
@@ -211,59 +205,59 @@ module skye_coulomb
    !! @param min_gamma_for_solid The minimum Gamma_i at which to use the solid free energy fit (below this, extrapolate).
    !! @param max_gamma_for_liquid The maximum Gamma_i at which to use the liquid free energy fit (above this, extrapolate).
    !! @param temp The temperature in K.
-   !! @param abar The mean atomic mass number.
    !! @param RS Electron density parameter for component species
    !! @param GAME Electron coupling parameter (Gamma_i)
-   !! @param LIQSOL Integer specifying the phase: 0 for liquid, 1 for solid
    !! @param Zmean The mean ion charge (mass fraction weighted)
    !! @param Z2mean The mean squared ion charge (mass fraction weighted)
    !! @param Z53mean The mean of ion charge to the 5/3 power (mass fraction weighted)
    !! @param Z321mean The mean of Z(Z+1)^(3/2), where Z is the ion charge (mass fraction weighted)
-   function nonideal_corrections_phase(NMIX,AY,AZion,ACMI,min_gamma_for_solid, max_gamma_for_liquid,Skye_solid_mixing_rule,&
-                                       temp,abar,GAME,RS,LIQSOL,Zmean, Z2mean, Z52, Z53, Z321) result(dF)
+   !! @param dF_liq Liquid free energy correction per ion per kT
+   !! @param dF_sol Solid free energy correction per ion per kT
+   subroutine nonideal_corrections_by_phase(NMIX,AY,AZion,ACMI,min_gamma_for_solid, max_gamma_for_liquid,&
+                       Skye_solid_mixing_rule, temp,GAME,RS,Zmean, Z2mean, Z52, Z53, Z321, dF_liq, dF_sol)
       ! Inputs
       integer, intent(in) :: NMIX
-      integer, intent(in) :: LIQSOL
-      real(dp), intent(in) :: AZion(:), ACMI(:), abar, AY(:), Zmean, Z2mean, Z52, Z53, Z321, &
+      real(dp), intent(in) :: AZion(:), ACMI(:), AY(:), Zmean, Z2mean, Z52, Z53, Z321, &
                               min_gamma_for_solid, max_gamma_for_liquid
       type(auto_diff_real_2var_order3), intent(in) :: temp, GAME, RS
       character(len=128), intent(in) :: Skye_solid_mixing_rule
 
       ! Intermediates and constants
       integer :: i
-      type(auto_diff_real_2var_order3) :: FMIX, f
+      type(auto_diff_real_2var_order3) :: Fliq, f
       real(dp), parameter :: TINY=1.d-7
 
       ! Output
-      type(auto_diff_real_2var_order3) :: dF
+      type(auto_diff_real_2var_order3), intent(out) :: dF_liq, dF_sol
 
-      dF = 0d0
+      dF_liq = 0d0
+      dF_sol = 0d0
 
       ! Composition loop
       do i=1,nmix
          if (AY(i) > TINY .and. AZion(i) /= 0d0) then  ! skip low-abundance species and neutrons
 
+            ! The solid screening fit also uses the liquid correction in the non-degenerate limit.
+            Fliq = ocp_liquid_screening_free_energy_correction(AZion(i), GAME, RS)
+
             ! Add up non-ideal corrections
-            f = extrapolate_free_energy(LIQSOL, temp, RS, AZion(i), ACMI(i), min_gamma_for_solid, max_gamma_for_liquid)
-            if (LIQSOL == 0) then
-               f = f + ocp_liquid_screening_free_energy_correction(AZion(i), GAME, RS)  ! screening corrections
-            else
-               f = f + ocp_solid_screening_free_energy_correction(AZion(i), ACMI(i), GAME, RS)  ! screening corrections
-            end if
-            dF = dF + AY(i) * f
+            f = extrapolate_free_energy(0, temp, RS, AZion(i), ACMI(i), min_gamma_for_solid, max_gamma_for_liquid)
+            f = f + Fliq
+            dF_liq = dF_liq + AY(i) * f
+
+            f = extrapolate_free_energy(1, temp, RS, AZion(i), ACMI(i), min_gamma_for_solid, max_gamma_for_liquid)
+            f = f + ocp_solid_screening_free_energy_correction(AZion(i), ACMI(i), GAME, RS, Fliq)
+            dF_sol = dF_sol + AY(i) * f
 
          end if
       end do
 
       ! Corrections to the linear mixing rule:
-      if (LIQSOL == 0) then  ! liquid phase
-         FMIX = liquid_mixing_rule_correction(RS,GAME,Zmean,Z2mean,Z52,Z53,Z321)
-      else  ! solid phase (only Madelung contribution) [22.12.12]
-         FMIX = solid_mixing_rule_correction(Skye_solid_mixing_rule, NMIX, AY, AZion, GAME)
-      end if
-      dF = dF + FMIX
+      dF_liq = dF_liq + liquid_mixing_rule_correction(RS,GAME,Zmean,Z2mean,Z52,Z53,Z321)
+      ! solid phase (only Madelung contribution) [22.12.12]
+      dF_sol = dF_sol + solid_mixing_rule_correction(Skye_solid_mixing_rule, NMIX, AY, AZion, GAME)
 
-   end function nonideal_corrections_phase
+   end subroutine nonideal_corrections_by_phase
 
    !> Extrapolates the free energy of a one-component plasma beyond the boundaries of the data used
    !! to construct the fitting functions. This is done by fixing the probability distribution over states

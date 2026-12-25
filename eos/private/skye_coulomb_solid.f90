@@ -171,16 +171,17 @@ module skye_coulomb_solid
    !! @param mi ion mass in amu
    !! @param ge electron interaction parameter
    !! @param rs non-dimensionalized electron radius
+   !! @param Fliq Liquid screening free energy correction per ion per kT
    !! @param F non-ideal free energy
-   function ocp_solid_screening_free_energy_correction(Z, mi, ge, rs) result(F)
-         use skye_coulomb_liquid, only: me_in_amu, ocp_liquid_screening_free_energy_correction
+   function ocp_solid_screening_free_energy_correction(Z, mi, ge, rs, Fliq) result(F)
+         use skye_coulomb_liquid, only: me_in_amu
          real(dp), intent(in) :: Z, mi
-         type(auto_diff_real_2var_order3), intent(in) :: ge, rs
+         type(auto_diff_real_2var_order3), intent(in) :: ge, rs, Fliq
 
          real(dp) :: s, b1, b2, b3, b4, COTPT
          real(dp), parameter :: aTF = 0.00352d0
 
-         type(auto_diff_real_2var_order3) :: TPT, f_inf, A, Q, xr, supp, g, alpha, Fliq, gr, switch
+         type(auto_diff_real_2var_order3) :: TPT, f_inf, A, Q, xr, supp, g, alpha, gr, switch
          type(auto_diff_real_2var_order3) :: F
 
          s = 1d0 / (1d0 + 1d-2 * pre_z(int(Z))% logz_3_2 + 0.097d0 / pre_z(int(Z))% z2)
@@ -205,8 +206,6 @@ module skye_coulomb_solid
 
          gr = sqrt(1d0 + pow2(xr))
          alpha = 3d0 * pow(4d0 / (9d0 * pi), 2d0/3d0) * (rs / ge) * gr
-
-         Fliq = ocp_liquid_screening_free_energy_correction(Z, ge, rs)
 
          switch = pow3(safe_tanh(2d0*alpha))
          F = switch * Fliq + (1d0 - switch) * F
