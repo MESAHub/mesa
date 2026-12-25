@@ -55,6 +55,7 @@
 
          use rates_def, only: Screen_Info, reaction_name
          use rates_lib, only: screen_set_context
+         use chem_def, only: max_el_z
 
          type (Net_General_Info), pointer  :: g
          integer, intent(in) :: num_isos, screening_mode
@@ -66,6 +67,12 @@
          logical, intent(in) :: init
          integer, intent(out) :: ierr
 
+         type Chugunov_pair
+            integer :: z1, previous
+            real(dp) :: scor, scordt, scordd
+         end type Chugunov_pair
+         type(Chugunov_pair), allocatable :: pair(:)
+         integer :: last_pair(0:max_el_z)
          type (Screen_Info) :: sc
          integer :: num_reactions, i, ir, j, op_err
          real(dp) :: Tfactor, dTfactordt
@@ -79,6 +86,11 @@
             call screen_set_context( &
                sc, temp, den, logT, logRho, zbar, abar, z2bar,  &
                screening_mode, num_isos, y, g% z158)
+            if (screening_mode == chugunov_screening) then
+               allocate(pair(g% num_reactions), stat=ierr)
+               if (ierr /= 0) return
+               last_pair = 0
+            end if
          end if
 
          num_reactions = g% num_reactions
@@ -167,7 +179,8 @@
             real(dp), intent(out) :: scor, scordt, scordd
             integer, intent(out) :: ierr
 
-            integer :: i1, i2
+            integer :: i1, i2, k
+            logical :: use_pair
             include 'formats'
             ierr = 0
             if (init) then
@@ -195,6 +208,21 @@
                      end if
                   end if
                end if
+               ! The Chugunov fit uses the mean ion mass. At fixed plasma conditions
+               ! all two-body reactions with the same Z1 and Z2 share the factor and partials.
+               use_pair = allocated(pair) .and. reaction_screening_info(3,ir) <= 0 .and. z2 <= max_el_z
+               if (use_pair) then
+                  k = last_pair(int(z2))
+                  do while (k > 0)
+                     if (pair(k)% z1 == int(z1)) then
+                        scor = pair(k)% scor
+                        scordt = pair(k)% scordt
+                        scordd = pair(k)% scordd
+                        return
+                     end if
+                     k = pair(k)% previous
+                  end do
+               end if
                call screen_pair( &
                   sc, a1, z1, a2, z2, screening_mode, &
                   g% zs13(jscr), g% zhat(jscr), g% zhat2(jscr), g% lzav(jscr), &
@@ -202,6 +230,10 @@
                   scor, scordt, scordd, ierr)
                if (ierr /= 0) write(*,*) 'screen_pair failed in screening_pair ' // &
                      trim(reaction_name(ir))
+               if (use_pair .and. ierr == 0) then
+                  pair(jscr) = Chugunov_pair(int(z1), last_pair(int(z2)), scor, scordt, scordd)
+                  last_pair(int(z2)) = jscr
+               end if
             end if
          end subroutine screening_pair
 
