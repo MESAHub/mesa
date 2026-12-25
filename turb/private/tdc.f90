@@ -237,9 +237,9 @@ contains
       ! Initialize starting values for TDC Newton iterations.
       dQdz = 0d0
       converged = .false.
+      Y = set_Y(Y_is_positive, Z)
+      call compute_Q_trial(info, coeffs, Y, Q, Af)
       do iter = 1, max_iter
-         Y = set_Y(Y_is_positive, Z)
-         call compute_Q_trial(info, coeffs, Y, Q, Af)
          if (is_bad(Q%val)) then
             ierr = 1
             exit
@@ -290,8 +290,9 @@ contains
                Z_new = (Z + lower_bound_Z) / 2d0
             end if
 
+            ! The next Newton iteration uses both Q and dQ/dZ at Z_new.
+            Z_new%d1val1 = 1d0  ! Ensures that dZ/dZ = 1.
             Y = set_Y(Y_is_positive,Z_new)
-
             call compute_Q_trial(info, coeffs, Y, Qc, Af)
 
             if (is_bad(Qc%val)) then
@@ -305,11 +306,9 @@ contains
 
          if (info%report) write(*,3) 'i, li, Z_new, Z, low_bnd, upr_bnd, Q, dQdZ, corr', iter, line_iter, &
             Z_new%val, Z%val, lower_bound_Z%val, upper_bound_Z%val, Q%val, dQdZ, correction%val
-         Z_new%d1val1 = 1d0  ! Ensures that dZ/dZ = 1.
-         Z = Z_new
-
-         Y = set_Y(Y_is_positive,Z)
          if (converged) exit
+         Z = Z_new
+         Q = Qc
 
       end do
 
