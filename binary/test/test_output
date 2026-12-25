@@ -1,8 +1,139 @@
+Orbits and tides
+
+ check binary_set_separation_eccentricity against Kepler's third law
+ Two compact objects, M1 = 1 Msun, M2 = 2 Msun, R1 = R2 = 12 km, a = 3 Rsun
+      e     Kepler P (days)       MESA P (days)       |dP|/P_Kepler            J/J_circ
+  0.000    3.4750780930D-01    3.4750780930D-01    0.0000000000D+00    1.0000000000D+00
+  0.250    3.4750780930D-01    3.4750780930D-01    0.0000000000D+00    9.6824583655D-01
+  0.900    3.4750780930D-01    3.4750780930D-01    0.0000000000D+00    4.3588989435D-01
+  0.990    3.4750780930D-01    3.4750780930D-01    0.0000000000D+00    1.4106735980D-01
+  0.999    3.4750780930D-01    3.4750780930D-01    0.0000000000D+00    4.4710177812D-02
+
+ check binary_set_period_eccentricity against Kepler's third law
+ Two compact objects, M1 = 1 Msun, M2 = 2 Msun, R1 = R2 = 12 km, P = 1 day
+      e     Kepler a (Rsun)       MESA a (Rsun)       |da|/a_Kepler            J/J_circ
+  0.000    6.0693876360D+00    6.0693876360D+00    1.3170366200D-15    1.0000000000D+00
+  0.250    6.0693876360D+00    6.0693876360D+00    1.3170366200D-15    9.6824583655D-01
+  0.900    6.0693876360D+00    6.0693876360D+00    1.3170366200D-15    4.3588989435D-01
+  0.990    6.0693876360D+00    6.0693876360D+00    1.3170366200D-15    1.4106735980D-01
+  0.999    6.0693876360D+00    6.0693876360D+00    1.3170366200D-15    4.4710177812D-02
+
+ check the Roche lobe radius for equal masses
+ Eggleton RL/a   expected   3.78920518E-01   got   3.78920518E-01
+
+ check radiative damping for equal masses with R2 = 2*R1
+ (k/T)_2 / (k/T)_1   expected   2.00000000E+00   got   2.00000000E+00
+
+ check tidal circularization for identical nonrotating stars, Hut_rad
+ Hut_rad, star 1, edot/edot_both   expected   5.00000000E-01   got   5.00000000E-01
+ Hut_rad, star 2, edot/edot_both   expected   5.00000000E-01   got   5.00000000E-01
+
+ check tidal circularization for identical nonrotating stars, Hut_conv
+ Hut_conv, star 1, edot/edot_both   expected   5.00000000E-01   got   5.00000000E-01
+ Hut_conv, star 2, edot/edot_both   expected   5.00000000E-01   got   5.00000000E-01
+
+Mass transfer and winds
+
  check time_delta_coeff behavior
-                               b% max_timestep / secyer    5.0000000000000044D+00
-                               b% max_timestep / secyer    2.5000000000000067D+00
+            dt (yr) for time_delta_coeff = 1 (expect 5)    5.0000000000000044D+00
+        dt (yr) for time_delta_coeff = 0.5 (expect 2.5)    2.5000000000000067D+00
+
  check L2_mass_loss_fraction behavior
-                                                    fL2    8.9701564145435098D-01
-                                                    fL2    2.1022134020418981D-01
-                                                    fL2    0.0000000000000000D+00
+ The fraction of transferred mass lost through L2 is between 0 and 1.
+                            fL2 for mdot = 1d-3 Msun/yr    8.9701564145435098D-01
+                            fL2 for mdot = 1d-4 Msun/yr    2.1022134020418981D-01
+                              fL2 without mass transfer    0.0000000000000000D+00
+
+ check accretion onto a 10 Msun point mass in either component
+ star 1, efficiency at zero spin   expected   5.71909584E-02   got   5.71909584E-02
+ star 1, eta*mdot_Edd*c^2/L_Edd   expected   1.00000000E+00   got   1.00000000E+00
+ star 2, efficiency at zero spin   expected   5.71909584E-02   got   5.71909584E-02
+ star 2, eta*mdot_Edd*c^2/L_Edd   expected   1.00000000E+00   got   1.00000000E+00
+
+ check specific angular momentum of accreted material
+ star 2, disk, j/j_Kep   expected   1.00000000E+00   got   1.00000000E+00
+ star 2, direct impact, j/j_Kep   expected   9.21954446E-01   got   9.21954446E-01
+
+ check Bondi-Hoyle wind transfer for identical stars
+ f2/f1 for alpha2 = 2*alpha1   expected   2.00000000E+00   got   2.00000000E+00
+ star 1 disabled   expected   0.00000000E+00   got   0.00000000E+00
+ star 2 limited   expected   1.00000000E-03   got   1.00000000E-03
+
+ check wind enhancement
+ Expect 1 + B_wind*min(R/RL, 1/2)^6 when enabled and 1 otherwise.
+ wind enhancement, star 1 (both enabled)   expected     3.0000000000D+00   got     3.0000000000D+00
+ wind enhancement, star 2 (both enabled)   expected     1.0156250000D+00   got     1.0156250000D+00
+ wind enhancement, star 1 (saturated)   expected     3.0000000000D+00   got     3.0000000000D+00
+ wind enhancement, star 1 (only star 1 enabled)   expected     3.0000000000D+00   got     3.0000000000D+00
+ wind enhancement, star 2 (only star 1 enabled)   expected     1.0000000000D+00   got     1.0000000000D+00
+ wind enhancement, star 1 (only star 2 enabled)   expected     1.0000000000D+00   got     1.0000000000D+00
+ wind enhancement, star 2 (only star 2 enabled)   expected     1.0156250000D+00   got     1.0156250000D+00
+ wind enhancement, star 1 (point mass companion)   expected     3.0000000000D+00   got     3.0000000000D+00
+ wind enhancement, star 2 (point mass companion)   expected     1.0156250000D+00   got     1.0156250000D+00
+
+ check conservative mass transfer with opposite implicit wind flags
+ donor = 1, accretor = 2, star at wind limit = 1, accreted fraction added   expected   1.00000000E+00   got   1.00000000E+00
+ donor = 1, accretor = 2, star at wind limit = 2, accreted fraction added   expected   0.00000000E+00   got   0.00000000E+00
+ donor = 2, accretor = 1, star at wind limit = 1, accreted fraction added   expected   0.00000000E+00   got   0.00000000E+00
+ donor = 2, accretor = 1, star at wind limit = 2, accreted fraction added   expected   1.00000000E+00   got   1.00000000E+00
+
+Orbit averaging
+
+ check the average of a constant wind over one orbit, e = 0, N = 500
+
+ star 1, mean wind / input wind   expected   1.00000000E+00   got   1.00000000E+00
+
+ check orbital times against Kepler's equation, e = 0.99
+
+ N = 500   require increasing times and max |t - t_Kepler|/P < 1d-12
+
+ N = 501   require increasing times and max |t - t_Kepler|/P < 1d-12
+
+ check orbital times after binary_job changes eccentricity
+
+ t/P near quadrature after changing e from 0 to 0.5   expected   9.77505547E-02   got   9.77505547E-02
+
+ check the phase-dependent mass transfer rate on retry
+
+ mdot on retry / saved mdot   expected   1.00000000E+00   got   1.00000000E+00
+ edot on retry / saved edot   expected   1.00000000E+00   got   1.00000000E+00
+
+Photo restarts
+
+ check stellar assignments on restart
+
+ check redo after a binary photo restart
+ A redo keeps the trial mass transfer rate.
+                mass transfer rate after redo (Msun/yr)   -2.0000000000D-08
+
+ check retry after a binary photo restart
+ A retry restores the mass transfer rate from the photo.
+               mass transfer rate after retry (Msun/yr)   -1.0000000000D-08
+
+ check that a retry keeps the orbit set in binary_job on restart
+ period on retry (days)   expected   5.00000000E+00   got   5.00000000E+00
+ eccentricity on retry   expected   2.50000000E-01   got   2.50000000E-01
+
+ check the history append flag on restart
+ open_new_history_file on restart   expected F   got F
+
+ check tidal circularization on the first step after a photo restart
+ change in eccentricity without restart -1.75485987E-10
+ change in eccentricity after restart   -1.75485987E-10
+ delta e after restart / uninterrupted delta e   expected   1.00000000E+00   got   1.00000000E+00
+
+ check restart during a common envelope
+ TURNING ON CE
+ CE episode count, star 1   expected 1   got 1
+ CE episode count, star 2   expected 0   got 0
+
+ check the photo hook after common envelope detachment
+ photo hook, star 2 mass (Msun)   expected   2.00000000E+00   got   2.00000000E+00
+
+ check truncated binary photo (expect error)
+ read_binary_photo failed for binary state
+
+ check truncated common envelope arrays (expect error)
+ read_binary_photo failed for CE arrays
+
 done
