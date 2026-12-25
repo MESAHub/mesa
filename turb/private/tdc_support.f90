@@ -22,6 +22,8 @@ module tdc_support
 use const_def, only: dp, pi, sqrt_2_div_3, boltz_sigma
 use num_lib
 use utils_lib
+! At a simple root, dY/dx = -(dQ/dx)/(dQ/dY) requires only first partials.
+! TDC no longer carries mixed derivatives. See auto_diff/config/tdc.config.
 use auto_diff, tdc_real => auto_diff_real_tdc
 
 implicit none
@@ -76,7 +78,7 @@ public :: compute_Q, compute_Q_with_coeffs
 contains
 
    !> Convert a stellar variable to auto_diff_real_tdc,
-   !! setting the additional partial derivatives to zero. This 'upgrades' variables storing
+   !! setting the partial derivative with respect to Y to zero. This 'upgrades' variables storing
    !! stellar structure to a form the TDC solver can use.
    !!
    !! @param K_in, input, an auto_diff_real_star_order1 variable
@@ -86,12 +88,11 @@ contains
       K%val = K_in%val
       K%d1Array(1:SIZE(K_in%d1Array)) = K_in%d1Array
       K%d1val1 = 0d0
-      K%d1val1_d1Array(1:SIZE(K_in%d1Array)) = 0d0
    end function convert
 
    !> Convert the TDC result to auto_diff_real_star_order1,
-   !! dropping the additional partial derivatives which (after the TDC solver is done) are
-   !! no longer needed. This allows the output of the TDC solver to be passed back to the star solver.
+   !! dropping the partial derivative with respect to Y once the TDC solver is done.
+   !! This allows the output of the TDC solver to be passed back to the star solver.
    !!
    !! @param K_in, input, an auto_diff_real_tdc variable
    !! @param K, output, an auto_diff_real_star_order1 variable.

@@ -290,13 +290,15 @@ The other special one is
          real(dp) :: val
          real(dp) :: d1val1
          real(dp) :: d1Array(33)
-         real(dp) :: d1val1_d1Array(33)
       end type auto_diff_real_tdc
 
 This type is only used in the time-dependent convection (TDC) code, and
-exists because we needed a type that has a derivative with respect to
-one additional variable (the superadiabaticity on a face) and needed all
-mixed partial derivatives with all of the star solver variables.
+includes the derivative with respect to one additional variable, the
+superadiabaticity :math:`Y` on a face. At a simple root of the luminosity
+residual :math:`Q(Y,x) = 0`, the derivative with respect to a stellar
+variable :math:`x_i` is
+:math:`dY/dx_i = -(\partial Q/\partial x_i)/(\partial Q/\partial Y)`.
+The TDC solver needs only the first partial derivatives of :math:`Q`.
 
 How does it work in Python?
 ===========================
