@@ -88,17 +88,16 @@ module skye_coulomb_liquid
    !! of a one-component plasma in the liquid phase using the fits of Potekhin & Chabrier 2013.
    !!
    !! @param Z ion charge
-   !! @param mi ion mass in amu
    !! @param ge electron interaction parameter
    !! @param rs non-dimensionalized electron radius
    !! @param F non-ideal free energy
-   function ocp_liquid_screening_free_energy_correction(Z, mi, ge, rs) result(F)
-         real(dp), intent(in) :: Z, mi
+   function ocp_liquid_screening_free_energy_correction(Z, ge, rs) result(F)
+         real(dp), intent(in) :: Z
          type(auto_diff_real_2var_order3), intent(in) :: ge, rs
 
-         real(dp) :: cDH, cTF, a, b, nu, COTPT
+         real(dp) :: cDH, cTF, a, b, nu
 
-         type(auto_diff_real_2var_order3) :: TPT, g, g1, g2, h, gr, xr
+         type(auto_diff_real_2var_order3) :: sqrt_ge, ge_nu, g1, g2, h, gr, xr
          type(auto_diff_real_2var_order3) :: F
 
          a = 1.11d0 * pre_z(int(Z))% z0p475
@@ -108,10 +107,6 @@ module skye_coulomb_liquid
          cTF = (18d0 / 175d0) * pow(12d0 / pi, 2d0/3d0) * pre_z(int(Z))% z7_3 &
                * (1d0 - pre_z(int(Z))% zm1_3 + 0.2d0 * pre_z(int(Z))% zm1_2)
 
-         g = ge * pre_z(int(Z))% z5_3
-         COTPT = sqrt(3d0 * me_in_amu / mi) / pre_z(int(Z))% z7_6
-         TPT = g * COTPT / sqrt(rs)
-
          xr = pow(9d0 * pi / 4d0, 1d0/3d0) * fine / rs
          gr = sqrt(1d0 + pow2(xr))
          g1 = 1d0 + 0.78d0 * sqrt(ge / z) / (21d0 + ge * pow3(Z / rs))
@@ -119,7 +114,9 @@ module skye_coulomb_liquid
          h = (1d0 + 0.2d0 * pow2(xr)) / &
              (1d0 + 0.18d0 * xr * pre_z(int(Z))% zm1_4 + 0.37d0 * pre_z(int(Z))% zm1_2 * pow2(xr) + 0.2d0 * pow2(xr))
 
-         F = -ge * (cDH * sqrt(ge) + cTF * a * pow(ge, nu) * g1 * h) / (1d0 + (b * sqrt(ge) + a * g2 * pow(ge, nu) / rs) / gr)
+         sqrt_ge = sqrt(ge)
+         ge_nu = pow(ge, nu)
+         F = -ge * (cDH * sqrt_ge + cTF * a * ge_nu * g1 * h) / (1d0 + (b * sqrt_ge + a * g2 * ge_nu / rs) / gr)
 
    end function ocp_liquid_screening_free_energy_correction
 

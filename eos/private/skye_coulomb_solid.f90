@@ -206,7 +206,7 @@ module skye_coulomb_solid
          gr = sqrt(1d0 + pow2(xr))
          alpha = 3d0 * pow(4d0 / (9d0 * pi), 2d0/3d0) * (rs / ge) * gr
 
-         Fliq = ocp_liquid_screening_free_energy_correction(Z, mi, ge, rs)
+         Fliq = ocp_liquid_screening_free_energy_correction(Z, ge, rs)
 
          switch = pow3(safe_tanh(2d0*alpha))
          F = switch * Fliq + (1d0 - switch) * F
@@ -277,7 +277,7 @@ module skye_coulomb_solid
       ! Intermediates
       integer :: i,j, num_unique_charges
       real(dp) :: unique_charges(n), charge_abundances(n)
-      logical :: found
+      logical :: found, use_Ogata, use_PC
       integer :: found_index
       real(dp) :: RZ, aj, dG
       type(auto_diff_real_2var_order3) :: GAMI
@@ -311,9 +311,12 @@ module skye_coulomb_solid
          end if
       end do
 
+      use_Ogata = Skye_solid_mixing_rule == 'Ogata'
+      use_PC = Skye_solid_mixing_rule == 'PC'
       F = 0d0
       do i=1,num_unique_charges
          if (unique_charges(i) == 0d0) cycle
+         GAMI = pre_z(int(unique_charges(i)))% z5_3 * GAME
          do j=1,num_unique_charges
             if (unique_charges(j) == 0d0) cycle
 
@@ -329,16 +332,15 @@ module skye_coulomb_solid
             ! The contribution to F scales as abundance_sum^2, so in cases where the max returns eps
             ! we don't care much about the error this incurs.
             aj = charge_abundances(j) / max(eps, charge_abundances(i) + charge_abundances(j))  ! = x2 / (x1 + x2) in MC10's language
-            if (Skye_solid_mixing_rule == 'Ogata') then
+            if (use_Ogata) then
                dG = deltaG_Ogata93(aj, RZ)
-            else if (Skye_solid_mixing_rule == 'PC') then
+            else if (use_PC) then
                dG = deltaG_PC13(aj, RZ)
             else
                write(*,*) 'Error: Invalid choice for Skye_solid_mixing_rule.'
                stop
             end if
 
-            GAMI=pow(unique_charges(i),5d0/3d0)*GAME
             F = F +  GAMI * (charge_abundances(i) * charge_abundances(j) * dG)
          end do
       end do
