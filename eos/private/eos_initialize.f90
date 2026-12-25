@@ -28,6 +28,7 @@
            use_cache, ierr)
          use eos_def
          use helm_alloc
+         use skye_coulomb_solid, only: init_skye_charge_ratios
          use utils_lib, only : mkdir
          use const_def, only: mesa_data_dir, mesa_caches_dir, mesa_temp_caches_dir
          character(*), intent(IN) :: eosDT_cache_dir_in
@@ -66,6 +67,7 @@
          if (ierr /= 0) return
 
          call eos_def_init
+         call init_skye_charge_ratios
          ! replace defaults from eos_def_init by argument
 
          eos_root_is_initialized = .true.
