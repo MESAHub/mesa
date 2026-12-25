@@ -48,7 +48,6 @@ contains
       integer :: k, op_err
       include 'formats'
       ierr = 0
-      op_err = 0
 
       if (.not. (s%v_flag .or. s%u_flag)) then ! set values 0 if not using v_flag or u_flag.
          do k = 1, s%nz
@@ -66,12 +65,23 @@ contains
             if (op_err /= 0) then
                !$OMP ATOMIC WRITE
                ierr = op_err
+               cycle
             else if (s%Hp_face(k) <= 0d0) then
                s%Hp_face(k) = x%val
             end if
          else if (s%Hp_face(k) <= 0d0) then
             ! mlt_vars has not updated scale_height yet.
             s%Hp_face(k) = get_scale_height_face_val(s, k)
+         end if
+
+         ! Uq in cell k uses Chi/w at faces k and k+1.
+         ! Save Chi/w at each face before the cell loop below.
+         if (associated(s% Chi_div_w_ad)) then
+            x = compute_tdc_Eq_div_w_face(s, k, op_err, s% Chi_div_w_ad(k))
+            if (op_err /= 0) then
+               !$OMP ATOMIC WRITE
+               ierr = op_err
+            end if
          end if
       end do
       !$OMP END PARALLEL DO
@@ -81,9 +91,10 @@ contains
       end if
       !$OMP PARALLEL DO PRIVATE(k,op_err,x) SCHEDULE(dynamic,2)
       do k = 1, s%nz
+         op_err = 0
          if (s% v_flag) then
             x = compute_tdc_Eq_cell(s, k, op_err)
-         else
+         else if (.not. associated(s% Chi_div_w_ad)) then
             x = compute_tdc_Eq_div_w_face(s, k, op_err)
          end if
          if (op_err /= 0) then
@@ -94,7 +105,7 @@ contains
          if (s% v_flag) then
             x = compute_tdc_Uq_face(s, k, op_err)
          else if (s% u_flag) then
-            x = compute_tdc_Uq_dm_cell(s, k, op_err)
+            x = compute_tdc_Uq_dm_cell(s, k, op_err, s% Chi_div_w_ad)
          end if
          if (op_err /= 0) then
             !$OMP ATOMIC WRITE
@@ -536,7 +547,7 @@ contains
          ! Use the same lagged cell radius as the u/r strain.
          r_cell = s% rmid_start(k)
 
-         ! Initialization precedes the solver's face loop.
+         ! Outside the solver the face work arrays are not allocated.
          if (present(Chi_div_w)) then
             Chi_00 = Chi_div_w(k)
             if (k < s%nz) Chi_p1 = Chi_div_w(k+1)
