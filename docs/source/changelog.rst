@@ -14,10 +14,17 @@ Changes in main
 Backwards-incompatible changes
 ------------------------------
 
-The build system scripts have been modernized. This has lead to the following changes to the standard work directory:
+The standard work directory has changed.
 
 - The `mk` and `clean` scripts have been removed. They are replaced by running `make` and `make clean` respectively. The `rn` and `re` scripts remain as is.
 - The `star` and `binary` executables are now stored in the `build/bin` subfolder of the work directory.
+
+When updating an existing work directory, merge the changes from the
+corresponding ``star/work``, ``binary/work`` or ``astero/work`` Makefile.
+For ``star``, also update ``src/run.f90``. For ``binary``, update
+``src/binary_run.f90``. These programs now call ``run1_star`` and
+``run1_binary`` directly. Keep your changes to ``run_star_extras.f90``
+and ``run_binary_extras.f90``.
 
 For a more in-depth look at the new build system, see :doc:`developing/build-system`. If you change the build system in any way (e.g. skipping tests, building dynamic/shared libraries), it is highly recommended to have a look at this document.
 

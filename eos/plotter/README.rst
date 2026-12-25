@@ -8,6 +8,6 @@ and the ``plotter`` namelist that controls the plotter program (see
 source in ``src/eos_plotter.f90``). Edit these namelists so that the
 plotter will output the desired quantities.
 
-Then, run the plotter::
+Run the plotter from the MESA root directory::
 
-  make plot
+  make eos-plot

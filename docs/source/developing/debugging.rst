@@ -70,13 +70,11 @@ After the call to ``Get_kap_Results_blend_T``, add
 thereby making the derivatives of the radiative opacity with respect
 to density incorrect.
 
-After you've make this change, in ``kap`` do
+Rebuild ``kap`` from the MESA root directory.
 
 .. code-block:: console
 
-    make
-
-to recompile and export the module.
+    make kap
 
 
 Step 0: Notice your model has problems

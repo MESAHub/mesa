@@ -6,9 +6,9 @@ namelist that controls the MESA ``kap`` module and the ``plotter`` namelist
 that controls the plotter program (see source in ``src/kap_plotter.f90``). Edit
 these namelists so that the plotter will output the desired quantities.
 
-Then, run the plotter::
+Run the plotter from the MESA root directory::
 
-  make plot
+  make kap-plot
 
 This will produce a plot file ``kap_plotter.png`` that you can then view. You
 may need to edit the python file to manually adjust various aspects of the

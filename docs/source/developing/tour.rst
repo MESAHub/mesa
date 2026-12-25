@@ -17,8 +17,7 @@ The source file ``src/run.f90`` contains the ``program`` statement.
 This file invokes routines that read the ``star_job`` namelist and
 then start a run.
 
-The invoked routines live in ``star/job`` in the files
-``run_star.f90`` and ``run_star_support.f90``.  (This directory also
+These routines are in ``star/job/run_star_support.f90``.  (This directory also
 contains the code associated with the standard ``run_star_extras``
 hooks and the special ``test_suite_extras`` routines used to produce
 output for the TestHub.)

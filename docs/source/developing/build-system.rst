@@ -6,7 +6,7 @@ Build system
 
 The MESA build system uses ``make``, with some additional (shell) scripts. All relevant files can be found in the ``make`` subfolder, except for the main ``Makefile`` in the repository root, and the module specific make files (see :ref:`developing/build-system:Module build configuration`).
 
-Running ``make`` in the root folder will build all the modules, install relevant files, and run all the associated module tests (test suite tests will not be run). To build an individual module and all its dependencies, run ``make MODULE_NAME``. Append ``-install`` or ``-check`` to run those steps. If you want to build a preprocessor or plotting tool, use ``make TOOL_NAME``. A list of tool names can be obtained with ``make print VAR=TOOL_TARGETS``. Some tools provide targets to automate the table generation, see their respective makefiles for more info.
+Running ``make`` in the root directory builds the modules, extracts their data and runs the module tests. It does not run the ``test_suite`` models. To build an individual module and all its dependencies, run ``make MODULE_NAME``. Append ``-install`` or ``-check`` to run those steps. If you want to build a preprocessor or plotting tool, use ``make TOOL_NAME``. A list of tool names can be obtained with ``make print VAR=TOOL_TARGETS``. Some tools provide targets to automate the table generation, see their respective makefiles for more info.
 
 If you don't want to run any tests, but compile all the modules and extract all the necessary data, run ``make all-build all-extract-data``.
 
@@ -41,9 +41,9 @@ The following properties control the main compilation of the module:
 * **SRCS**: Source files (.f, .f90) that are part of this module. Include files (.inc, .dek) should not be included in this list.
 * **INTERNAL_DEPENDS_ON**: Which MESA modules this module directly depends on. Transitive dependencies do not need to be filled in here.
 * **EXTERNAL_DEPENDS_ON**: Which external packages (e.g. lapack) this module depends on.
-* **BINTYPE**: What the eventual output of the build should be, can be ``lib``, ``executable`` or ``manual``. The ``manual`` option skips the generation of the final binary object. This is used in the gyre module, as more than one library is created.
-* **LIB_NAMES**: Which output libraries are produced in case ``BINTYPE`` is set to ``manual``.
-* **INCLUDE_DIRS**: In which directories are the source files found, prefixed by ``-I``. By default, this is ``-Ipublic -Iprivate``.
+* **BINTYPE**: What the eventual output of the build should be, can be ``lib``, ``executable`` or ``manual``. The ``manual`` option skips the generation of the final binary object.
+* **LIB_NAMES**: Names of the output libraries. For example, GYRE sets ``LIB_NAMES := gyre_mesa gyre`` and ``MANUAL_LIB := yes`` to supply its own build rules.
+* **INCLUDE_DIRS**: Directories to search for include files, relative to the module directory. The default is ``public private``. The build system adds ``-I``.
 
 The following properties control building and running the tests of the module:
 
@@ -93,17 +93,17 @@ Some of the modules require some preprocessing of the FORTRAN source code. This 
     #  otherwise the BUILD_DIR_mtx variable is not set)
 
     $(BUILD_DIR_mtx)/private/my_lapack95_dble.f90: $(MODULE_PATH_mtx)/private/my_lapack95.F90 | $(BUILD_DIR_mtx)/private/.
-        # Note: PREPROCESS just calls the C preprocessor, and is set in compile-settings-*.mk
-            $(PREPROCESS) -DDBLE $^ > $@
+        # mtx_PREPROCESS calls the C preprocessor and is set in compile-settings-*.mk
+            $(mtx_PREPROCESS) -DDBLE $^ > $@
 
     $(BUILD_DIR_mtx)/private/my_lapack95_quad.f90: $(MODULE_PATH_mtx)/private/my_lapack95.F90 | $(BUILD_DIR_mtx)/private/.
-            $(PREPROCESS) $^ > $@
+            $(mtx_PREPROCESS) $^ > $@
 
     $(BUILD_DIR_mtx)/test/src/test_block_tridiagonal_dble.f90: $(MODULE_PATH_mtx)/test/src/test_block_tridiagonal.f90 | $(BUILD_DIR_mtx)/test/src/.
-            $(PREPROCESS) -DDBLE $^ > $@
+            $(mtx_PREPROCESS) -DDBLE $^ > $@
 
     $(BUILD_DIR_mtx)/test/src/test_block_tridiagonal_quad.f90: $(MODULE_PATH_mtx)/test/src/test_block_tridiagonal.f90 | $(BUILD_DIR_mtx)/test/src/.
-            $(PREPROCESS) $^ > $@
+            $(mtx_PREPROCESS) $^ > $@
 
 Integrating modules in another piece of software
 ================================================
@@ -120,16 +120,15 @@ When running ``make`` on a clean MESA source tree, the following happens:
 #. For each module listed in ``make/subdirs.mk``, the main make process will call into the module specific make file (``MODULE/Makefile``).
 #. For each module that needs building, make will run their builds and tests in parallel, obeying the dependencies for that module.
 
-Within each module's separate make process, the following steps will happen:
+The main Makefile includes each module's Makefile. For each module, ``make`` does the following:
 
 #. The main make file for each module will set the relevant settings and load ``make/Makefile``, which contains the core build logic.
 #. Load relevant other make files, such as those for setting the correct dependencies between source files, loading compiler settings, link commands, ...
 #. ``make/gen-compile-tree`` is called with all FORTRAN source files for that module, and is given all the necessary include paths. It will parse (in a simplified way) the source files and generate a make file that contains the necessary dependencies between all the modules. Meaning that if a module ``abc`` contains ``use def``, the compilation of module ``abc`` will need to wait until the compilation of ``def`` is done. The resulting make file is then loaded by make.
 #. The source files get compiled, and the final object file gets linked according to which type of object is selected in the module config.
 
-After the module is built, all relevant files are installed and the module-specific tests will run:
+The default target also builds and runs each module's tests:
 
-#. Copy the public modules, include files, and compiled library to ``include`` and ``lib``
 #. Compile the test binary from the test source files and link it with the object file generated previously.
 #. Run the test binary and compare the output to a golden output specified by the module config.
 
@@ -155,7 +154,7 @@ Certain recursive properties are also tracked through make variables (e.g., inte
 
 Building work directories also goes through this system, and is actually driven from the main makefile, as if you would be installing MESA. The following aspects are different when building a work dir:
 
-* A new module is added in the build system representing the work dir, depending on all the other modules. This module has its build dir set to the ``build`` folder in the work dir.
+* The work directory builds as a module that depends on the other MESA modules. ``BUILD_DIR`` must be a relative path. For example, ``make BUILD_DIR=debug`` puts the work executable in ``./debug/bin`` and looks for the MESA libraries under ``$MESA_DIR/debug``.
 * The default target is ``OBJ_OUT`` of this new module (e.g., the ``star`` or ``binary`` executable).
 
 Since all the other modules are loaded in the build system, this means that changes made to the MESA source code will cause a recompilation of all dependent files, including the final work dir executable. This makes it less cumbersome to make changes to MESA itself.
