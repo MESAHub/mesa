@@ -1,0 +1,146 @@
+% Run ./make_figures.sh to regenerate the four images used by Sphinx.
+\documentclass[tikz,border=5pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath}
+\usetikzlibrary{arrows.meta,positioning}
+
+\definecolor{structure}{HTML}{1F5A91}
+\definecolor{solution}{HTML}{167C6B}
+\definecolor{motion}{HTML}{A45A14}
+\newcommand{\Y}{\mathcal{Y}}
+\newcommand{\wf}{w_{\rm flux}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\tikzset{
+  diagram/.style={x=1mm,y=1mm,font=\fontsize{10}{12}\selectfont,
+    line width=.5pt,>={Latex[length=1.75mm,width=1.3mm]}},
+  guide/.style={black!55,densely dashed,line width=.4pt},
+  label/.style={font=\fontsize{9}{11}\selectfont,inner sep=2pt},
+  box/.style={draw=#1,text=#1,align=center,inner sep=4pt}
+}
+\begin{document}
+
+% The element and its surroundings have the same pressure. Locally the
+% three slopes are constant, so the separation ratio is Gamma.
+\begin{tikzpicture}[diagram]
+  \draw[->] (0,0) -- (85,0) node[right] {$\ln(P_0/P)$};
+  \draw[->] (0,-48) -- (0,5) node[above] {$\ln(T/T_0)$};
+  \node[above right] at (28,0) {Outward displacement};
+  \node[above left] at (0,0) {$0$};
+  \draw[guide] (75,0) -- (75,-44);
+  \draw[dashed] (0,0) -- (75,-13);
+  \draw[solution,line width=1pt] (0,0) -- (75,-25);
+  \draw[structure,line width=1pt] (0,0) -- (75,-44);
+  \node[anchor=west] at (78,-13) {Adiabatic, $\nabla_{\rm ad}$};
+  \node[anchor=west,solution] at (78,-25) {Rising element, $\nabla_{\rm e}$};
+  \node[anchor=west,structure] at (78,-44) {Surroundings, $\nabla_T$};
+  \draw[<->] (75,-13) -- node[right,label] {Cooling by radiation} (75,-25);
+  \draw[<->] (75,-25) -- node[right,label] {Temperature excess} (75,-44);
+\end{tikzpicture}
+
+% Constant braking. The extinction time is set by the slope.
+\begin{tikzpicture}[diagram,x=108mm,y=41mm]
+  \def\ext{0.62}
+  \fill[solution!15] (0,1) -- (\ext,0) -- (0,0) -- cycle;
+  \draw[->] (0,0) -- (1.06,0);
+  \draw[->] (0,0) -- (0,1.12);
+  \draw[guide] (\ext,1) -- (\ext,0);
+  \draw[structure,line width=1.15pt] (0,1) -- (\ext,0) -- (1,0);
+  \draw[solution,dashed,line width=1pt] (0,\ext/2) -- (1,\ext/2);
+  \node[structure] at (.38,.68) {$w(t)/w_0$};
+  \node[solution] at (.8,.51)
+     {$\displaystyle\frac{\overline w}{w_0}=\frac{t_{\rm ext}}{2\Delta t}$};
+  \fill[structure] (1,0) circle[radius=1.5pt];
+  \node[structure,above left] at (1,.02) {$w(\Delta t)=0$};
+  \foreach \x/\tick in {0/0,\ext/{t_{\rm ext}/\Delta t},1/1}
+    \draw (\x,0) -- (\x,-.04) node[below] {$\tick$};
+  \draw (0,1) -- (-.012,1) node[left] {$1$};
+  \node[rotate=90] at (-.085,.5) {Turbulent speed, $w/w_0$};
+  \node at (.5,-.27) {Time, $t/\Delta t$};
+\end{tikzpicture}
+
+% The instantaneous roots use the scaled example in check_TDC_zero_start.
+% The mean follows by integrating the same line up to its first zero.
+\begin{tikzpicture}[diagram]
+  \begin{scope}[x=15mm,y=6.4mm]
+    \draw (1,-2) rectangle (5,5);
+    \draw[black!60] (1,0) -- (5,0);
+    \foreach \x in {1,2,...,5}
+      \draw (\x,-2) -- ++(0,.16) node[below=1mm,label] {$\x$};
+    \foreach \y in {-2,0,2,4}
+      \draw (1,\y) -- ++(.07,0) node[left=1mm,label] {$\y$};
+    \node[rotate=90] at (.27,1.5) {$Q/L_0$};
+    \node at (3,-3.36) {$-\Y$};
+    \draw[guide] (2,-.45) rectangle (4.75,.45);
+    \draw[structure,line width=1pt,domain=1:4,samples=80]
+      plot (\x,{3*\x-\x*\x/2-4.375}) -- (5,.625);
+    \draw[solution,dashed,line width=1pt,domain=1:4,samples=80]
+      plot (\x,{3*\x-\x*\x/4-4.375}) -- (5,4.625);
+    \foreach \x in {2.5,3.5,4.375}
+      \fill[structure] (\x,0) circle[radius=1.6pt];
+    \fill[solution] ({6-sqrt(18.5)},0) circle[radius=1.7pt];
+    \node[solution] at (2.01,4.06) {Time averaged};
+    \node[structure] at (3.63,-1.25) {Instantaneous};
+    \node at (3,5.72) {Both flux prescriptions};
+  \end{scope}
+  \begin{scope}[shift={(53mm,9.6mm)},x=22mm,y=49.78mm]
+    \draw (2,-.45) rectangle (4.75,.45);
+    \draw[black!60] (2,0) -- (4.75,0);
+    \foreach \x in {2,2.5,3,3.5,4,4.5}
+      \draw (\x,-.45) -- ++(0,.02) node[below=1mm,label] {$\x$};
+    \foreach \y in {-0.4,-0.2,0,0.2,0.4}
+      \draw (2,\y) -- ++(.045,0) node[left=1mm,label] {$\y$};
+    \node[rotate=90] at (1.39,0) {$Q/L_0$};
+    \node at (3.375,-.625) {$-\Y$};
+    \draw[guide] (4,-.45) -- (4,.45);
+    \draw[structure,line width=1pt,domain=2:4,samples=80]
+      plot (\x,{3*\x-\x*\x/2-4.375}) -- (4.75,.375);
+    \foreach \x in {2.5,3.5,4.375}
+      \fill[structure] (\x,0) circle[radius=1.7pt];
+    \node[label] at (2.58,.30) {$w(\Delta t)>0$};
+    \node[label,align=center] at (3.52,.30) {Radiative\\root};
+    \draw[->] (3.68,.21) -- (4.31,.035);
+    \node at (3.375,.543) {Instantaneous flux near $Q=0$};
+  \end{scope}
+\end{tikzpicture}
+
+% A single local solve inside the stellar Newton iteration.
+\begin{tikzpicture}[diagram,y=-1mm]
+  \node[box=structure] (trial) at (0,0)
+    {Current stellar trial at face $k$\\
+     $L$, $w_0$, $\Delta t$, thermodynamic state, shear and $\Y_{\rm struct}$ if available};
+  \node[box=solution] (select) at (0,18)
+    {\code{set_TDC} $\to$ \code{get_TDC_solution}\\
+     $Q(0)=L-L_0\nabla_{\rm L}$};
+  \draw[->] (trial) -- (select);
+  \node[box=solution] (neutral) at (-55,41) {Use $\Y=0$};
+  \node[box=solution] (positive) at (-12,41) {One interval\\in $\ln\Y$};
+  \node[box=solution] (negative) at (42,41)
+    {\code{negative_Y_brackets}\\
+     Radiation alone or an interval in $\ln(-\Y)$};
+  \draw (select.south) -- (0,28) (-55,28) -- (42,28);
+  \foreach \name/\test in {neutral/{=},positive/{>},negative/{<}}
+    \draw[->] (\name.north |- 0,28) -- node[label,fill=white] {$Q(0)\test 0$} (\name.north);
+  \node[box=solution] (search) at (9,64)
+    {\code{bracket_plus_Newton_search}\\
+     Bisect and refine the root by Newton iteration.};
+  \draw[->] (positive.south) -- (positive.south |- search.north);
+  \draw[->] (negative.south) -- node[label,fill=white] {interval} (negative.south |- search.north);
+  \node[box=motion] (result) at (0,84)
+    {\code{compute_Q_with_coeffs} at the selected $\Y$\\
+     Evaluate $w(\Delta t)$, $\wf$ and the stellar derivatives.};
+  \draw[->] (search.south) -- (search.south |- result.north);
+  \draw[->] (neutral.south) |- (result.west);
+  \draw[->] (negative.east) -- (77,41) |- (result.east);
+  \node[label,fill=white,align=center] at (77,65) {radiative\\solution};
+  \node[box=structure] (out) at (0,103)
+    {Apply speed limits and return $\nabla_T$, $\Y$ and both speeds to \code{star}};
+  \draw[->] (result) -- (out);
+  \node[box=structure] (mix) at (-38,121)
+    {Chemical mixing\\\code{mlt_vc} sets $D_{\rm conv}$};
+  \node[box=structure] (flux) at (38,121)
+    {Heat transport\\\code{mlt_vc_eff} and $\nabla_T$};
+  \draw (out.south) -- (0,110) (-38,110) -- (38,110);
+  \draw[->] (-38,110) -- (mix);
+  \draw[->] (38,110) -- (flux);
+\end{tikzpicture}
+\end{document}

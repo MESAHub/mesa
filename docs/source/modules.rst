@@ -154,13 +154,16 @@ reaction rates from a range of sources.
 
    rates/overview
 
+.. _turb:
+
 Turbulence (``turb``)
 =====================
 
-The ``turb`` module provides various mixing theories (semiconvection, thermohaline,
-mixing length theory, time-dependent convection)
+The ``turb`` module computes heat transport and chemical mixing at cell
+faces using mixing-length theory, time-dependent convection,
+semiconvection and thermohaline mixing.
 
 .. toctree::
-   :maxdepth: 1
+   :maxdepth: 2
 
    turb/overview

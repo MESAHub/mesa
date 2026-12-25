@@ -2219,20 +2219,24 @@
       ! MLT_option
       ! ~~~~~~~~~~
 
+      ! The :doc:`turb module </turb/overview>` describes the equations
+      ! for convective heat transport and chemical mixing.
+
       ! Options are:
 
       ! + 'none'       : just give radiative values with no mixing.
-      ! + 'TDC'        : Time-dependent convection based on the Khufuss 1986 model. Reduces to Cox at long times.
+      ! + 'TDC'        : Time-dependent convection based on the Kuhfuß 1986 model. Reduces to Cox at long times with the default TDC coefficients.
       ! + 'Cox'        : MLT as developed in Cox & Giuli 1968, Chapter 14.
       ! + 'ML1'        : Bohm-Vitense 1958
       ! + 'ML2'        : Bohm and Cassinelli 1971
       ! + 'Mihalas'    : Mihalas 1978, Kurucz 1979
       ! + 'Henyey'     : Henyey, Vardya, and Bodenheimer 1965
 
-      ! The 'Cox' and 'TDC' options assumes optically thick material.
+      ! The 'Cox' and 'TDC' options assume optically thick material.
       ! The other options are various ways of extending to include optically thin material.
-      ! Note that TDC does not respect the ``alt_scale_height`` option, and continues to use ``h = P / rho g``
-      ! even if that flag is set.
+      ! For both MLT and TDC, see :ref:`reference/controls:alt_scale_height_flag`
+      ! and :ref:`reference/controls:harmonic_dissipation_length_beta` for
+      ! limits on the mixing length.
 
       ! We caution that combining different mixing models in a stellar evolution
       ! calculation might lead to physically inconsistent solutions,
@@ -2334,9 +2338,12 @@
       ! include_mlt_corr_to_TDC
       ! ~~~~~~~~~~~~~~~~~~~~~~~
 
-      ! If include_mlt_corr_to_TDC = .true. , mlt correction to TDC follows MESA VI (Jermyn et a. 2023)
-      ! in which we correct TDC on long timescales with Y_face ~ Y*Gamma/(1+Gamma). If .false., abandon
-      ! mlt limit of tdc and adopt original form of (Kuhfuß 1986) convection model in the local limit.
+      ! If true and ``Y_face > 0``, use the Cox MLT efficiency ``Gamma`` to
+      ! reduce the temperature contrast in the buoyancy and convective
+      ! luminosity terms to ``Y_face*Gamma/(1+Gamma)`` (|MESA VI|, Section 3.5).
+      ! If false or ``Y_face <= 0``, use ``Y_face`` directly as in the local
+      ! Kuhfuß (1986) model. In both cases, :doc:`TDC </turb/tdc>` returns
+      ! ``Y_face = gradT - gradL``.
 
       ! ::
 
@@ -2412,7 +2419,7 @@
       ! Values of the f1..f4 coefficients are taken from Table 1 of `Ludwig et al. (1999) <https://ui.adsabs.harvard.edu/abs/1999A%26A...346..111L>`_
       ! with the following exception: their value of f3 for Henyey convection is ``f4/8`` when it should be
       ! ``8*f4``, i.e., ``f3=32*pi**2/3`` and ``f4=4*pi**2/3``. f3 and f4 are related to the henyey y parameter, so
-      ! for the 'Henyey' case they are set based on the value of ``Henyey_y_param``.
+      ! for the 'Henyey' case they are set based on the value of ``Henyey_MLT_y_param``.
 
       ! ::
 
