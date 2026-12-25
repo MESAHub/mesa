@@ -16,8 +16,7 @@ WITH_ADIPLS ?= yes
 WITH_PGSTAR ?= yes
 WITH_COVERAGE ?= no
 PREFIX ?= .
-BUILD_DIR ?= build
-DATA_DIR ?= $(MESA_DIR)/data
+override DATA_DIR := $(MESA_DIR)/data
 
 ifneq ($(MESASDK_ROOT),)
   ifeq ($(WITH_CRLIBM),yes)

@@ -1,3 +1,8 @@
+ifneq ($(IN_WORK),true)
+  override MESA_DIR := $(CURDIR)
+  export MESA_DIR
+endif
+
 MAKE_DIR ?= make
 MAKEFLAGS += --no-builtin-rules
 MAKEFLAGS += --no-builtin-variables
