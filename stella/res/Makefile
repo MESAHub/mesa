@@ -1,20 +1,14 @@
-include ../../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 MODULE_NAME := stella-extras
 SRCS := stella_extras.f90
-SRCS_CHECK :=
-INTERNAL_DEPENDS_ON := const math utils colors interp_1d interp_2d
-EXTERNAL_DEPENDS_ON :=
-CHECK_RESULTS_GOLDEN :=
+INTERNAL_DEPENDS_ON := const utils math colors interp_1d interp_2d
 INCLUDE_DIRS :=
-
-# Install
-
-MODULES :=
-INSTALL_INCLUDES :=
 BINTYPE := executable
 
 include $(MAKE_DIR)/Makefile
 
-run: $(OBJ_OUT)
-	$(OBJ_OUT)
+stella-extras-run: $(OBJ_OUT)
+	cd $(MODULE_PATH_stella-extras); $(abspath $<)
+
+.PHONY: stella-extras-run

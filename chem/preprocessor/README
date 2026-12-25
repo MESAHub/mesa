@@ -1,9 +1,7 @@
-# How to rebuild from scratch:
+From the MESA root directory, run
 
-cd $MESA_DIR/chem/preproccesor
-./clean
-./mk
-./rebuild_all
-./build_for_export
-cd ../
-./build_data_and_export
+    make chem-preprocessor
+
+To regenerate chem/data/isotopes.data from the mass and partition function tables, run
+
+    make chem-process-data

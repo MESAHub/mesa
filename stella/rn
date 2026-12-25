@@ -42,8 +42,7 @@ rm -f mesa.swd; check_okay
 echo
 echo 'stella extras'
 cd ../../res; check_okay
-make; check_okay
-./stella_extras; check_okay
+make -C ../.. stella-extras-run; check_okay
 echo
 
 
