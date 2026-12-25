@@ -175,12 +175,12 @@ module turb
       info%TDC_alpha_R = TDC_alpha_R
       info%TDC_alpha_Pt = TDC_alpha_Pt
       info%dt = dt
-      info%L = convert(L)
-      info%gradL = convert(gradL)
-      info%grada = convert(grada)
-      info%c0 = convert(TDC_alpha_C * mixing_length_alpha * alpha_c * rho * T * Cp * 4d0 * pi * pow2(r))
+      info%L = L
+      info%gradL = gradL
+      info%grada = grada
+      info%c0 = TDC_alpha_C * mixing_length_alpha * alpha_c * rho * T * Cp * 4d0 * pi * pow2(r)
       L0 = (16d0*pi*crad*clight/3d0)*cgrav*m*pow4(T)/(P*opacity)  ! assumes QHSE for dP/dm
-      info%L0 = convert(L0)
+      info%L0 = L0
       info%A0 = conv_vel_start/sqrt_2_div_3
       info%h = energy + P/rho ! actual enthalpy
       info%T = T
@@ -219,11 +219,11 @@ module turb
          ! L = L0 * (gradL + Y) + c0 * sqrt_2_div_3 * csound * (Gamma / (1 + Gamma)) * Y
          ! L - L0 * gradL = Y * (L0 + c0 * sqrt_2_div_3 * csound * (Gamma / (1 + Gamma)))
          if (include_mlt_corr_to_TDC) then
-            Y_face = unconvert(info%L - info%L0 * info%gradL) / &
-               (unconvert(info%L0) + unconvert(info%c0) * sqrt_2_div_3 * max_conv_vel * (info%Gamma / (1d0 + info%Gamma)))
+            Y_face = (info%L - info%L0 * info%gradL) / &
+               (info%L0 + info%c0 * sqrt_2_div_3 * max_conv_vel * (info%Gamma / (1d0 + info%Gamma)))
          else
-            Y_face = unconvert(info%L - info%L0 * info%gradL) / &
-               (unconvert(info%L0) + unconvert(info%c0) * sqrt_2_div_3 * max_conv_vel)
+            Y_face = (info%L - info%L0 * info%gradL) / &
+               (info%L0 + info%c0 * sqrt_2_div_3 * max_conv_vel)
          end if
       end if
 

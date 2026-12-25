@@ -24,7 +24,8 @@ use const_def, only: dp, sqrt_2_div_3
 use num_lib
 use utils_lib
 use auto_diff
-use tdc_support
+use tdc_support, only: tdc_info, tdc_coefficients, eval_xis, compute_Q_with_coeffs, convert, unconvert
+use tdc_search, only: set_Y, Q_bisection_search, negative_Y_brackets, compute_Q_trial => compute_Q_with_coeffs
 
 implicit none
 
@@ -44,7 +45,7 @@ contains
    !! @param Zlb Lower bound on Z.
    !! @param Zub Upper bound on Z.
    !! @param conv_vel The convection speed (cm/s).
-   !! @param Y_face The superadiabaticity (dlnT/dlnP - grada, output).
+   !! @param Y_face The superadiabaticity (gradT - gradL, output).
    !! @param tdc_num_iters Number of iterations taken in the TDC solver.
    !! @param ierr Tracks errors (output).
    !! @param Y_face_guess Candidate superadiabaticity for the local solve. Non-positive values disable seeding.
@@ -63,10 +64,12 @@ contains
       logical, intent(in), optional :: have_structure_constraint
       type(auto_diff_real_star_order1), intent(out), optional :: mlt_vc_eff
 
+      type(tdc_coefficients) :: coeffs
       logical :: Y_is_positive
-      type(auto_diff_real_tdc) :: Af, A_flux, Y, Z0, Z(0:3), radY
-      type(auto_diff_real_tdc) :: Q, Q0
+      type(auto_diff_real_tdc) :: Af, A_flux, Y, Q
+      type(auto_diff_real_1var_order1) :: Z(0:3), radY, Y_trial, Q_trial, Af_trial
       integer :: iter, branch, search_order(2)
+      logical :: implicit_partials
       include 'formats'
 
       ierr = 0
@@ -82,48 +85,49 @@ contains
       !
       ! If Q(Y=0) is negative then the luminosity can be carried by radiation alone, so we'll
       ! necessarily have Y < 0.
-      Q0 = info%L - info%L0*info%gradL
-      Y_is_positive = Q0 > 0d0
+      call eval_xis(info, coeffs)
+      Y_is_positive = coeffs%Q0 > 0d0
+      Z(0) = Zlb%val
+      Z(3) = Zub%val
 
       if (info%report) then
          open(unit=4,file='out.data')
          do iter=1,1000
-            Z0 = (Zlb + (Zub-Zlb)*(iter-1)/1000)
-            Y = set_Y(Y_is_positive,Z0)
-            call compute_Q(info, Y, Q, Af)
-            write(4,*) Y%val, Q%val
+            Y_trial = set_Y(Y_is_positive, Z(0) + (Z(3)-Z(0))*(iter-1)/1000)
+            call compute_Q_trial(info, coeffs, Y_trial, Q_trial, Af_trial)
+            write(4,*) Y_trial%val, Q_trial%val
          end do
          write(*,*) 'Wrote Q(Y) to out.data'
       end if
 
       ! Start down the chain of logic...
-      if (Q0 == 0d0) then
+      implicit_partials = .true.
+      if (coeffs%Q0 == 0d0) then
          ! Retain the flux response at Y = 0, including shear-driven turbulence.
          Y = 0d0
-         call compute_Q(info, Y, Q, Af, A_flux)
-         Y = Q0/(info%L0 + info%c0*A_flux)
       else if (Y_is_positive) then
          ! If Y > 0 then Q(Y) is monotone and we can jump straight to the search.
-         call bracket_plus_Newton_search(info, scale, Y_is_positive, Zlb, Zub, Y_face, Af, tdc_num_iters, &
+         call bracket_plus_Newton_search(info, coeffs, scale, Y_is_positive, Z(0), Z(3), Y_trial, tdc_num_iters, &
             Y_face_guess, ierr)
          if (ierr /= 0) return
-         Y = convert(Y_face)
-         if (info%report) write(*,*) 'Y is positive, Y=',Y_face%val
+         Y = Y_trial%val
+         if (info%report) write(*,*) 'Y is positive, Y=',Y%val
       else
          if (info%report) write(*,*) 'Y is negative.'
          ! If Y < 0 then Q(Y) is not guaranteed to be monotone, so we have to be more careful.
          ! One root we could have is the radiative solution (with A_flux==0), given by
-         radY = Q0/info%L0
+         Y = convert(coeffs%Q0/info%L0)
+         radY = Y%val
 
          ! As Z = ln(-Y) increases, Q can first increase, then decrease, then increase again.
          ! We divide the search into these monotone intervals, with interval i running
          ! from Z(i-1) to Z(i). When available, Y_structure tells us which to try first.
          ! We put that interval in search_order(1), or zero if we can use radY directly.
-         Z(0) = Zlb
-         Z(3) = Zub
-         call negative_Y_brackets(info, radY, Y_structure, have_structure_constraint, Z, search_order)
+         call negative_Y_brackets(info, coeffs, radY, Y_structure, have_structure_constraint, Z, search_order)
          if (search_order(1) == 0) then
-            Y = radY
+            ! For a direct instantaneous radiative solution keep d(Q0/L0),
+            ! even if the turbulent velocity reaches zero exactly at the endpoint.
+            implicit_partials = info%use_time_averaged_convective_flux
             if (info%report) write(*,*) 'A_flux(radY) == 0, Y=',Y%val
          else
             ! For the instantaneous flux, search_order(2) lets us try the other
@@ -132,25 +136,26 @@ contains
                branch = search_order(iter)
                if (branch == 0) exit
                if (info%report) write(*,*) 'Searching from Y=',-exp(Z(branch-1)%val),'to Y=',-exp(Z(branch)%val)
-               call bracket_plus_Newton_search(info, scale, Y_is_positive, Z(branch-1), Z(branch), &
-                  Y_face, Af, tdc_num_iters, 0d0, ierr)
+               call bracket_plus_Newton_search(info, coeffs, scale, Y_is_positive, Z(branch-1), Z(branch), &
+                  Y_trial, tdc_num_iters, 0d0, ierr)
                if (ierr == 0) exit
             end do
             if (ierr /= 0) return
-            Y = convert(Y_face)
+            Y = Y_trial%val
             if (info%report) write(*,*) 'Y=',Y%val
          end if
       end if
 
-      ! Process Y into the various outputs.
-      ! Differentiate the averaged luminosity equation at fixed Y. This
-      ! also gives the response when bisection landed exactly on the root.
-      if (info%use_time_averaged_convective_flux) then
+      ! At a simple root of Q(Y,x) = 0, dY/dx = -Q_x/Q_Y. Evaluate the
+      ! stellar partials once at fixed Y, then include the response of Y
+      ! in both the final velocity and the velocity used for heat transport.
+      ! This also gives the response when bisection landed exactly on the root.
+      if (implicit_partials) then
          Y%d1Array = 0d0
          Y%d1val1 = 1d0
       end if
-      call compute_Q(info, Y, Q, Af, A_flux)
-      if (info%use_time_averaged_convective_flux) then
+      call compute_Q_with_coeffs(info, coeffs, Y, Q, Af, A_flux)
+      if (implicit_partials) then
          if (is_bad(Q%d1val1) .or. Q%d1val1 == 0d0) then
             ierr = 1
             return
@@ -168,33 +173,33 @@ contains
 
    !> Performs a bracket search for the solution to Q=0 over
    !! a domain in which Q is guaranteed to be monotone. Then
-   !! refines the result with a Newton solver to both get a better
-   !! solution and endow the solution with partial derivatives.
+   !! refines the result with Newton iterations in Z = ln|Y|.
    !!
    !! @param info tdc_info type storing various quantities that are independent of Y.
+   !! @param coeffs Coefficients evaluated once for this face solve.
    !! @param scale The scale for computing residuals to the luminosity equation (erg/s).
    !! @param Zlb Lower bound on Z.
    !! @param Zub Upper bound on Z.
-   !! @param Y_face The superadiabaticity (dlnT/dlnP - grada, output).
+   !! @param Y The superadiabaticity (gradT - gradL, output).
    !! @param tdc_num_iters Number of iterations taken in the TDC solver.
    !! @param ierr Tracks errors (output).
    !! @param Y_face_guess Candidate superadiabaticity for the local solve. Non-positive values disable seeding.
-   subroutine bracket_plus_Newton_search(info, scale, Y_is_positive, Zlb, Zub, Y_face, Af, tdc_num_iters, &
+   subroutine bracket_plus_Newton_search(info, coeffs, scale, Y_is_positive, Zlb, Zub, Y, tdc_num_iters, &
          Y_face_guess, ierr)
       type(tdc_info), intent(in) :: info
+      type(tdc_coefficients), intent(in) :: coeffs
       logical, intent(in) :: Y_is_positive
       real(dp), intent(in) :: scale
-      type(auto_diff_real_tdc), intent(in) :: Zlb, Zub
-      type(auto_diff_real_star_order1),intent(out) :: Y_face
-      type(auto_diff_real_tdc), intent(out) :: Af
+      type(auto_diff_real_1var_order1), intent(in) :: Zlb, Zub
+      type(auto_diff_real_1var_order1), intent(out) :: Y
       integer, intent(out) :: tdc_num_iters
       integer, intent(out) :: ierr
       real(dp), intent(in) :: Y_face_guess
 
-      type(auto_diff_real_tdc) :: Y, Z, Q, Qc, Z_new, correction, lower_bound_Z, upper_bound_Z
-      type(auto_diff_real_tdc) :: dQdZ
+      type(auto_diff_real_1var_order1) :: Af, Z, Q, Qc, Z_new, correction, lower_bound_Z, upper_bound_Z
+      real(dp) :: dQdZ
       integer :: iter, line_iter
-      logical :: converged, have_derivatives, corr_has_derivatives
+      logical :: converged
       real(dp) :: residual_scale
       real(dp), parameter :: correction_tolerance = 1d-13
       real(dp), parameter :: residual_tolerance = 1d-8
@@ -214,10 +219,10 @@ contains
       lower_bound_Z = Zlb
       upper_bound_Z = Zub
 
-      call try_seeded_positive_Y_bracket(info, Y_is_positive, Zlb, Zub, lower_bound_Z, upper_bound_Z, Y_face_guess)
+      call try_seeded_positive_Y_bracket(info, coeffs, Y_is_positive, Zlb, Zub, lower_bound_Z, upper_bound_Z, Y_face_guess)
 
       ! Perform bisection search.
-      call Q_bisection_search(info, Y_is_positive, lower_bound_Z, upper_bound_Z, Z, ierr)
+      call Q_bisection_search(info, coeffs, Y_is_positive, lower_bound_Z, upper_bound_Z, Z, ierr)
       if (ierr /= 0) return
 
       ! Set up Z from bisection search
@@ -226,31 +231,28 @@ contains
       if (info%report) write(*,*) 'lower_bound_Z, upper_bound_Z',lower_bound_Z%val,upper_bound_Z%val
 
       ! Now we refine the solution with a Newton solve.
-      ! This also let's us pick up the derivative of the solution with respect to input parameters.
+      ! Take at least one Newton step, even when the bisection midpoint
+      ! satisfies the residual tolerance. This preserves the original iteration sequence.
 
       ! Initialize starting values for TDC Newton iterations.
       dQdz = 0d0
       converged = .false.
-      have_derivatives = .false.  ! Tracks if we've done at least one Newton iteration.
-                                 ! Need to do this before returning to endow Y with partials
-                                 ! with respect to the structure variables.
       do iter = 1, max_iter
          Y = set_Y(Y_is_positive, Z)
-         call compute_Q(info, Y, Q, Af)
+         call compute_Q_trial(info, coeffs, Y, Q, Af)
          if (is_bad(Q%val)) then
             ierr = 1
             exit
          end if
 
-         if (abs(Q%val)/residual_scale <= residual_tolerance .and. have_derivatives) then
-            ! Can't exit on the first iteration, otherwise we have no derivative information.
+         if (abs(Q%val)/residual_scale <= residual_tolerance .and. iter > 1) then
             if (info%report) write(*,2) 'converged', iter, abs(Q%val)/residual_scale, residual_tolerance
             converged = .true.
             exit
          end if
 
-         ! We use the fact that Q(Y) is monotonic to iteratively refined bounds on Q.
-         dQdZ = differentiate_1(Q)
+         ! We use the fact that Q(Y) is monotonic to refine the bounds on Z.
+         dQdZ = Q%d1val1
          if (Q > 0d0 .and. dQdZ < 0d0) then
             lower_bound_Z = Z
          else if (Q > 0d0 .and. dQdZ > 0d0) then
@@ -261,27 +263,23 @@ contains
             lower_bound_Z = Z
          end if
 
-         if (is_bad(dQdZ%val) .or. abs(dQdZ%val) < 1d-99) then
+         if (is_bad(dQdZ) .or. abs(dQdZ) < 1d-99) then
             ierr = 1
             exit
          end if
 
          correction = -Q/dQdz
-         corr_has_derivatives = .true.
 
          ! Do a line search to avoid steps that are too big.
          do line_iter=1,max_line_search_iter
 
-            if (abs(correction) < correction_tolerance .and. have_derivatives) then
+            if (abs(correction) < correction_tolerance .and. (iter > 1 .or. line_iter > 1)) then
                ! Can't get much more precision than this.
                converged = .true.
                exit
             end if
 
             Z_new = Z + correction
-            if (corr_has_derivatives) then
-               have_derivatives = .true.
-            end if
 
             ! If the correction pushes the solution out of bounds then we know
             ! that was a bad step. Bad steps are still in the same direction, they just
@@ -294,7 +292,7 @@ contains
 
             Y = set_Y(Y_is_positive,Z_new)
 
-            call compute_Q(info, Y, Qc, Af)
+            call compute_Q_trial(info, coeffs, Y, Qc, Af)
 
             if (is_bad(Qc%val)) then
                correction = 0.5d0 * correction
@@ -306,7 +304,7 @@ contains
          end do
 
          if (info%report) write(*,3) 'i, li, Z_new, Z, low_bnd, upr_bnd, Q, dQdZ, corr', iter, line_iter, &
-            Z_new%val, Z%val, lower_bound_Z%val, upper_bound_Z%val, Q%val, dQdZ%val, correction%val
+            Z_new%val, Z%val, lower_bound_Z%val, upper_bound_Z%val, Q%val, dQdZ, correction%val
          Z_new%d1val1 = 1d0  ! Ensures that dZ/dZ = 1.
          Z = Z_new
 
@@ -325,7 +323,7 @@ contains
             write(*,*) 'local residual scale', residual_scale
             write(*,*) 'Q/local residual scale', Q%val/residual_scale
             write(*,*) 'tolerance', residual_tolerance
-            write(*,*) 'dQdZ', dQdZ%val
+            write(*,*) 'dQdZ', dQdZ
             write(*,*) 'Y', Y%val
             write(*,*) 'dYdZ', Y%d1val1
             write(*,*) 'exp(Z)', exp(Z%val)
@@ -344,19 +342,19 @@ contains
       end if
 
       ! Unpack output
-      Y_face = unconvert(Y)
       tdc_num_iters = iter
    end subroutine bracket_plus_Newton_search
 
 
-   subroutine try_seeded_positive_Y_bracket(info, Y_is_positive, Zlb, Zub, lower_bound_Z, upper_bound_Z, Y_face_guess)
+   subroutine try_seeded_positive_Y_bracket(info, coeffs, Y_is_positive, Zlb, Zub, lower_bound_Z, upper_bound_Z, Y_face_guess)
       type(tdc_info), intent(in) :: info
+      type(tdc_coefficients), intent(in) :: coeffs
       logical, intent(in) :: Y_is_positive
-      type(auto_diff_real_tdc), intent(in) :: Zlb, Zub
-      type(auto_diff_real_tdc), intent(inout) :: lower_bound_Z, upper_bound_Z
+      type(auto_diff_real_1var_order1), intent(in) :: Zlb, Zub
+      type(auto_diff_real_1var_order1), intent(inout) :: lower_bound_Z, upper_bound_Z
       real(dp), intent(in) :: Y_face_guess
 
-      type(auto_diff_real_tdc) :: Af, Q_lb, Q_ub, Y, Z_seed, Z_seed_lb, Z_seed_ub
+      type(auto_diff_real_1var_order1) :: Af, Q_lb, Q_ub, Y, Z_seed, Z_seed_lb, Z_seed_ub
       ! Try a local bracket within a factor exp(seed_bracket_half_width) of the seed.
       real(dp), parameter :: seed_bracket_half_width = 3d0
 
@@ -371,9 +369,9 @@ contains
       Z_seed_ub = min(Zub%val, Z_seed%val + seed_bracket_half_width)
 
       Y = set_Y(Y_is_positive, Z_seed_lb)
-      call compute_Q(info, Y, Q_lb, Af)
+      call compute_Q_trial(info, coeffs, Y, Q_lb, Af)
       Y = set_Y(Y_is_positive, Z_seed_ub)
-      call compute_Q(info, Y, Q_ub, Af)
+      call compute_Q_trial(info, coeffs, Y, Q_ub, Af)
 
       if (is_bad(Q_lb%val) .or. is_bad(Q_ub%val)) return
       if (Q_lb * Q_ub > 0d0) return

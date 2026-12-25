@@ -555,6 +555,17 @@ contains
       call check_TDC_root(info, Zlb, Zub, -3.375d0, -1.5d0, 1.25d0, 2d0/3d0, -3.6d0)
       call check_TDC_root(info, Zlb, Zub, -5d0, -5d0, 0d0, 1d0, -2.5d0)
 
+      ! At Y = -4 the velocity reaches zero exactly at the end of the step.
+      ! The radiative solution has dY/dL = 1. The adjacent active branch has dY/dL = -1.
+      ! Set A0 = 2*S0 so roundoff cannot move the root off the boundary.
+      info%A0 = info%TDC_alpha_S*sqrt_2_div_3
+      info%L = -4d0
+      info%L%d1Array(1) = 1d0
+      call get_TDC_solution(info, 1d0, Zlb, Zub, conv_vel, Y_face, tdc_num_iters, 0d0, ierr, -4.25d0)
+      if (ierr /= 0 .or. tdc_num_iters /= 0 .or. Y_face%val /= -4d0 .or. Y_face%d1Array(1) /= 1d0) &
+         call mesa_error(__FILE__, __LINE__, 'Incorrect radiative TDC solution at extinction')
+      info%A0 = 2d0
+
       ! The far active root can be within the bisection tolerance of Af = 0.
       x = 4d0 - 1d-5
       call check_TDC_root(info, Zlb, Zub, -x*(3d0 - x/2d0), -x, 2d0 - x/2d0, 1d0/(3d0 - x), -3.9d0)
@@ -677,7 +688,7 @@ contains
             abs(mlt_vc_eff%val - sqrt_2_div_3*A_flux%val) > 1d-12 .or. &
             maxval(abs(mlt_vc_eff%d1Array - sqrt_2_div_3*A_flux%d1Array)) > 1d-10) &
          call mesa_error(__FILE__, __LINE__, 'Incorrect effective TDC velocity or partials')
-      if (is_bad(Q%val) .or. any(is_bad(Q%d1Array)) .or. abs(Q%val) > 1d-7 .or. maxval(abs(Q%d1Array)) > 1d-6 .or. &
+      if (is_bad(Q%val) .or. any(is_bad(Q%d1Array)) .or. abs(Q%val) > 1d-7 .or. maxval(abs(Q%d1Array)) > 1d-11 .or. &
             abs(Y_face%d1Array(1) - dY_dL) > 1d-6) &
          call mesa_error(__FILE__, __LINE__, 'TDC luminosity or partials failed')
    end subroutine check_TDC_root
