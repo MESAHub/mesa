@@ -66,8 +66,6 @@ $(OBJ_OUT): $(BUILD_DIR_GYRE_BUILD)/build-complete | $(BUILD_DIR_MODULE)/lib/.
 $(BUILD_DIR_MODULE)/modules/gyre_mesa_m.mod: $(BUILD_DIR_GYRE_BUILD)/build-complete | $(BUILD_DIR_MODULE)/modules/.
 	cp $(BUILD_DIR_GYRE_BUILD)/build/$$(notdir $$@) $$@
 
-gyre: $(PKG_CONFIG)
-
 $(BUILD_DIR_MODULE)/test/src/test_gyre.o.anc: $(BUILD_DIR_MODULE)/include/gyre_mesa_m.mod
 $(BUILD_DIR_MODULE)/test/src/test_gyre.o: $(BUILD_DIR_MODULE)/include/gyre_mesa_m.mod
 

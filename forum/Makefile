@@ -35,16 +35,18 @@ else
 endif
 
 BUILD_DIR_FORUM_BUILD := $(BUILD_DIR_MODULE)/src
-INSTALL_INCLUDES_BUILD += $(BUILD_DIR_MODULE)/include/forum.inc
+forum-install-includes $(BUILD_DIR_FORUM_BUILD)/build-complete: $(BUILD_DIR_MODULE)/include/forum.inc
 
 define forum-expand
 
-$(BUILD_DIR_FORUM_BUILD)/.extract-completed: $(MODULE_PATH)/forum-1.2.3.tar.gz | $(BUILD_DIR_MODULE)/. $(BUILD_DIR_MODULE)/include/.
+$(BUILD_DIR_FORUM_BUILD)/.extract-completed: $(MODULE_PATH)/forum-1.2.3.tar.gz | $(BUILD_DIR_MODULE)/.
 	rm -rf $(BUILD_DIR_FORUM_BUILD)
 	mkdir -p $(BUILD_DIR_FORUM_BUILD)
 	tar --strip-components=1 -xf $$< -C $(BUILD_DIR_FORUM_BUILD)
-	cp $(BUILD_DIR_FORUM_BUILD)/src/include/forum.inc $(BUILD_DIR_MODULE)/include/forum.inc
 	touch $$@
+
+$(BUILD_DIR_MODULE)/include/forum.inc: $(BUILD_DIR_FORUM_BUILD)/.extract-completed | $(BUILD_DIR_MODULE)/include/.
+	cp $(BUILD_DIR_FORUM_BUILD)/src/include/forum.inc $$@
 
 $(BUILD_DIR_FORUM_BUILD)/build-complete: $(BUILD_DIR_FORUM_BUILD)/.extract-completed
 	$$(MAKE) -C $(BUILD_DIR_FORUM_BUILD) SHARED=$(DYNAMIC) DEBUG=$(FORUM_DEBUG) OMP=$(WITH_OPENMP) FPE=no VERSION_CHECK=passed FPP="$(FPP)"

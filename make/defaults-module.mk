@@ -20,6 +20,7 @@ CHECK_FILTER_PROG := grep -Ev "^(write)|(create rate data for)|( read )|( write 
 
 MODULES :=
 INSTALL_INCLUDES :=
+INSTALL_COMMANDS :=
 
 MODULE_PATH := $(dir $(word $(words ${MAKEFILE_LIST}),1st ${MAKEFILE_LIST}))
 MODULE_PATH := $(MODULE_PATH:/=)

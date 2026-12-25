@@ -26,7 +26,6 @@ ifeq ($(NOCOMPILE),)
   endif
 
   include $(MAKE_DIR)/compile.mk
-  include $(MAKE_DIR)/install-commands.mk
 
   ifeq ($(BINTYPE), lib)
     include $(MAKE_DIR)/link-library.mk
@@ -36,6 +35,8 @@ ifeq ($(NOCOMPILE),)
   else
     $(error Unknown or unset BINTYPE)
   endif
+
+  include $(MAKE_DIR)/install-commands.mk
 
   ifeq ($(DYNAMIC),yes)
   $(MODULE_NAME)_REC_OBJ_OUT := $(OBJ_OUT)
