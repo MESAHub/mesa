@@ -323,6 +323,7 @@ module skye_coulomb
       ! Intermediates
       real(dp) :: COTPT, gamma_boundary
       type(auto_diff_real_2var_order3) :: temp_boundary, fake_dens, GAMI, TPT, g, tp, dF_dlnT
+      type(auto_diff_real_2var_order1) :: Fsol
 
       ! Output
       type(auto_diff_real_2var_order3) :: F
@@ -333,7 +334,7 @@ module skye_coulomb
 
       if ((LIQSOL == 0 .and. GAMI < max_gamma_for_liquid) .or. (LIQSOL == 1 .and. GAMI > min_gamma_for_solid)) then
          ! No extrapolation needed
-         F = ocp_free_energy(LIQSOL, Zion, CMI, GAMI, TPT, for_phase)
+         F = ocp_free_energy(LIQSOL, Zion, CMI, GAMI, TPT)
          if (dbg) then
             write(*,*) 'Species:', Zion, 'LIQSOL', LIQSOL, 'Normal, GAMI:', GAMI%val, 'F', F%val
          end if
@@ -361,7 +362,13 @@ module skye_coulomb
          tp=g*COTPT/sqrt(RS)                  ! T_p/T
 
          ! Compute boundary free energy
-         F = ocp_free_energy(LIQSOL, Zion, CMI, g, tp, for_phase)
+         if (for_phase) then
+            Fsol = solid_for_phase(first_order(g), first_order(tp))
+            F = Fsol%val
+            F%d1val1 = Fsol%d1val1
+         else
+            F = ocp_free_energy(LIQSOL, Zion, CMI, g, tp)
+         end if
 
          ! Extract derivative at boundary
          dF_dlnT = differentiate_1(F) * temp_boundary
@@ -416,14 +423,11 @@ module skye_coulomb
    !! @param GAMI Ion coupling parameter (Gamma_i)
    !! @param TPT effective T_p/T - ion quantum parameter
    !! @param F non-ideal free energy per ion per kT
-   !! @param for_phase Use the first-order solid fit for the phase comparison.
-   function ocp_free_energy(LIQSOL, Zion, CMI, GAMI, TPT, for_phase) result(F)
+   function ocp_free_energy(LIQSOL, Zion, CMI, GAMI, TPT) result(F)
       ! Inputs
       real(dp), intent(in) :: Zion, CMI
       integer, intent(in) :: LIQSOL
-      logical, intent(in) :: for_phase
       type(auto_diff_real_2var_order3), intent(in) :: GAMI, TPT
-      type(auto_diff_real_2var_order1) :: Fsol
 
       ! Output
       type(auto_diff_real_2var_order3) :: F
@@ -431,10 +435,6 @@ module skye_coulomb
       if (LIQSOL == 0) then
          F = classical_ocp_liquid_free_energy(GAMI)                  ! classical ion-ion interaction
          F = F + quantum_ocp_liquid_free_energy_correction(TPT)   ! quantum ion-ion corrections
-      else if (for_phase) then
-         Fsol = solid_for_phase(first_order(GAMI),first_order(TPT))
-         F = Fsol%val
-         F%d1val1 = Fsol%d1val1
       else
          F = ocp_solid_free_energy(GAMI,TPT)
       end if
