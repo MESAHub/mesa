@@ -65,7 +65,7 @@ include $(BUILD_DIR_MODULE)/depend
 .SECONDEXPANSION:
 
 define c
-$(BUILD_DIR_MODULE)/%.o: $(MODULE_PATH)/%.c | $$(dir $$@0)/.
+$(BUILD_DIR_MODULE)/%.o: $(MODULE_PATH)/%.c $(BUILD_DIR_MODULE)/pkg-config-cflags | $$$$(@D)/.
 	$($(MODULE_NAME)_CCOMPILE) $$< -o $$@
 endef
 
