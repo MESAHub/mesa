@@ -11,9 +11,9 @@ module test_binary_orbit
 
 contains
 
-   ! Kepler's third law for a 1 + 2 Msun binary gives P^2 = 4*pi^2*a^3/(3*G*Msun).
-   ! At fixed semimajor axis, the period is independent of eccentricity.
-   ! Both orbits have two compact objects with radii of 12 km, detached at periastron even for e = 0.999.
+   !> Vary e at fixed semimajor axis for two compact objects of 1 and 2 Msun.
+   !! Kepler's third law gives the same period at every e, P^2 = 4*pi^2*a^3/(3*G*Msun).
+   !! The orbital angular momentum should decrease as J/J_circ = sqrt(1 - e^2).
    subroutine test_set_separation_eccentricity
       real(dp), parameter :: a = 3d0*Rsun
       real(dp), parameter :: expected_period = sqrt(4*pi2*a**3/(3*mu_sun))
@@ -45,6 +45,9 @@ contains
    end subroutine test_set_separation_eccentricity
 
 
+   !> Set P = 1 day for a 1 + 2 Msun binary and vary e.
+   !! Kepler's third law gives the same semimajor axis, a = (3*G*Msun*P^2/(4*pi^2))^(1/3),
+   !! even though the periastron separation a*(1 - e) decreases.
    subroutine test_set_period_eccentricity
       real(dp), parameter :: period = secday
       real(dp), parameter :: expected_separation = (3*mu_sun*period**2/(4*pi2))**one_third
@@ -76,6 +79,8 @@ contains
    end subroutine test_set_period_eccentricity
 
 
+   !> Compare the period or semimajor axis with the Keplerian value and check J at each e.
+   !! Both objects have radii of 12 km and should remain detached at periastron even at e = 0.999.
    subroutine check_keplers_law(b, expected, actual)
       type(binary_info), pointer :: b
       real(dp), intent(in) :: expected, actual
@@ -101,6 +106,8 @@ contains
    end subroutine check_keplers_law
 
 
+   !> Check the Roche lobe radius at mass ratio q = 1.
+   !! All powers of q in Eggleton's fit are then unity, giving RL/a = 0.49/(0.6 + log(2)).
    subroutine test_roche_lobe
       real(dp) :: rl
 
@@ -110,12 +117,13 @@ contains
    end subroutine test_roche_lobe
 
 
+   !> Check that radiative damping uses the radius of the star experiencing the tide.
+   !! At fixed masses and separation, k/T is proportional to R. Doubling R2 should give (k/T)_2 = 2*(k/T)_1.
    subroutine test_radiative_damping
       type(binary_info), pointer :: b
       real(dp) :: donor, accretor
       integer :: ierr
 
-      ! For fixed masses and separation the radiative k/T is proportional to R.
       write (*, '(/,1x,a)') 'check radiative damping for equal masses with R2 = 2*R1'
       call new_pair(b)
       b% r(2) = 2*Rsun
@@ -128,6 +136,9 @@ contains
    end subroutine test_radiative_damping
 
 
+   !> Check that each star uses its own Ftid for both Hut_rad and Hut_conv.
+   !! Tides damp the eccentricity. For identical nonrotating stars, setting either Ftid_1 or
+   !! Ftid_2 to zero should reduce the circularization rate by a factor of two.
    subroutine test_tidal_circularization(circ_type)
       character(len=*), intent(in) :: circ_type
       type(binary_info), pointer :: b
@@ -149,7 +160,6 @@ contains
       both = b% edot_tidal
       call check_result(circ_type // ', tides should reduce eccentricity', both < 0d0)
 
-      ! Each star should account for half the circularization.
       b% Ftid_2 = 0d0
       call edot_tidal(b% binary_id, ierr)
       if (ierr /= 0) call mesa_error(__FILE__, __LINE__, 'failed to calculate tides for star 1')
@@ -216,6 +226,9 @@ contains
    end subroutine free_orbit
 
 
+   !> Average a constant wind over one orbit with 500 samples.
+   !! With B_wind = 0, the mean wind should equal the input wind. This requires sum(dt)/P = 1,
+   !! including the interval from the last sample back to periastron.
    subroutine test_constant_wind
       type(binary_info), pointer :: b
 
@@ -231,6 +244,9 @@ contains
    end subroutine test_constant_wind
 
 
+   !> Check the time since periastron on either side of apastron at e = 0.99.
+   !! With 500 samples the grid includes apastron. With 501, apastron lies between two samples.
+   !! On both grids t/P must increase and satisfy Kepler's equation, t/P = (E - e*sin(E))/(2*pi).
    subroutine test_orbital_phases
       type(binary_info), pointer :: b
       integer :: n, i
@@ -241,7 +257,7 @@ contains
       e = 0.99d0
       do n = 500, 501
          call new_orbit(b, e, n)
-         ! An odd grid need not contain apastron. Use the quadrant of the true anomaly.
+         ! Use atan2 to distinguish the two halves of the orbit.
          err = 0d0
          do i = 1, n
             f = b% theta_co(i)
@@ -264,6 +280,8 @@ contains
    end subroutine test_orbital_phases
 
 
+   !> Changing e in binary_job changes the time taken to reach a given true anomaly.
+   !! At true anomaly pi/2, t/P should change from 0.25 for a circular orbit to about 0.09775 for e = 0.5.
    subroutine test_orbit_change
       type(binary_info), pointer :: b
       integer :: ierr, i
@@ -287,6 +305,9 @@ contains
    end subroutine test_orbit_change
 
 
+   !> Reject a step that doubled the mass transfer rate at every orbital phase.
+   !! edot depends on where in the orbit mass is lost. If a retry restores the mean rate but
+   !! keeps the trial rates at each phase, edot will be twice the saved value. Both ratios should be 1.
    subroutine test_eccentric_retry
       type(binary_info), pointer :: b
       integer :: i, ierr, res

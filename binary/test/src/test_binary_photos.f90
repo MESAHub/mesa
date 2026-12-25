@@ -9,6 +9,9 @@ module test_binary_photos
 
 contains
 
+   !> Check how stellar models are assigned when either component can be a point mass.
+   !! Star 2 should get its own initial mass, ID and pointer even when it is the only model loaded.
+   !! If star 2 has become the donor, restart should point s_donor to star 2 and s_accretor to star 1.
    subroutine test_restart_stellar_assignments
       use binary_evolve, only: binarydata_init
       type(binary_info), pointer :: b
@@ -74,6 +77,8 @@ contains
    end subroutine test_restart_stellar_assignments
 
 
+   !> A redo continues the implicit mass transfer iteration after a photo restart.
+   !! Return to model 10 but keep the trial mass transfer rate, change_factor and num_tries.
    subroutine test_restart_redo
       type(binary_info), pointer :: b
       integer :: res
@@ -83,7 +88,6 @@ contains
       call start_trial_step(b)
       res = binary_prepare_to_redo(b)
 
-      ! A redo continues the implicit mass transfer iteration.
       if (res /= redo) call mesa_error(__FILE__, __LINE__, 'expected redo')
       call check_saved_model(b, 'redo')
       write (*, '(a55,1pd20.10)') 'mass transfer rate after redo (Msun/yr)', b% mtransfer_rate/(Msun/secyer)
@@ -94,6 +98,8 @@ contains
    end subroutine test_restart_redo
 
 
+   !> On retry, start a new implicit mass transfer iteration from the model saved in the photo.
+   !! Return to model 10, restore its mass transfer rate and change_factor, and reset num_tries to zero.
    subroutine test_restart_retry
       type(binary_info), pointer :: b
       integer :: res
@@ -103,7 +109,6 @@ contains
       call start_trial_step(b)
       res = binary_prepare_to_retry(b)
 
-      ! A retry starts the iteration again from the saved model.
       if (res /= retry) call mesa_error(__FILE__, __LINE__, 'expected retry')
       call check_saved_model(b, 'retry')
       write (*, '(a55,1pd20.10)') 'mass transfer rate after retry (Msun/yr)', b% mtransfer_rate/(Msun/secyer)
@@ -114,6 +119,8 @@ contains
    end subroutine test_restart_retry
 
 
+   !> The photo was written at model 10 before updating the _old values from model 9.
+   !! On redo or retry, the separation, age and ixtra(1) should all correspond to model 10.
    subroutine check_saved_model(b, action)
       type(binary_info), pointer :: b
       character(len=*), intent(in) :: action
@@ -161,6 +168,8 @@ contains
    end subroutine start_trial_step
 
 
+   !> Change the orbit in binary_job when restarting from a photo.
+   !! A retry should return to the orbit requested on restart, P = 5 days and e = 0.25.
    subroutine test_restart_job_changes
       type(binary_info), pointer :: b
       integer :: iounit, ierr, res
@@ -188,6 +197,8 @@ contains
    end subroutine test_restart_job_changes
 
 
+   !> A reused binary handle may still request a new history file.
+   !! Restart should leave open_new_history_file false so the next write appends to the history.
    subroutine test_restart_history
       use binary_evolve, only: binarydata_init
       type(binary_info), pointer :: b
@@ -217,6 +228,9 @@ contains
    end subroutine test_restart_history
 
 
+   !> Advance the same eccentric orbit by one step with and without a photo restart.
+   !! With the stellar model held fixed, tides should reduce e by the same amount in both cases.
+   !! If doing_first_model_of_run is true on restart, binary skips the first orbital update.
    subroutine test_first_orbit_after_restart
       use binary_evolve, only: binarydata_init, binary_evolve_step
       type(binary_info), pointer :: b
@@ -286,6 +300,8 @@ contains
    end subroutine test_first_orbit_after_restart
 
 
+   !> Resume star 1's first common envelope (CE) episode from a photo.
+   !! The CE arrays should be unchanged. Resuming the episode should leave CE_num1 = 1 and CE_num2 = 0.
    subroutine test_CE_restart
       type(binary_info), pointer :: b
       type(star_info), pointer :: donor
@@ -306,7 +322,6 @@ contains
       call do_binary_job_controls_after(b% binary_id, b, restart=.true., ierr=ierr)
       if (ierr /= 0) call mesa_error(__FILE__, __LINE__, 'common envelope restart failed')
 
-      ! Resuming an existing episode must not count it twice.
       write (values, '(a,i0)') 'expected 1   got ', b% CE_num1
       call check_result('CE episode count, star 1', b% CE_num1 == 1, values)
       write (values, '(a,i0)') 'expected 0   got ', b% CE_num2
@@ -322,12 +337,13 @@ contains
    end subroutine test_CE_restart
 
 
+   !> After detachment CE_flag can be false while CE_init is still true.
+   !! Read past the CE arrays so the photo hook reads star 2's mass (2 Msun).
    subroutine test_detached_CE_photo
       type(binary_info), pointer :: b
       integer :: iounit, ierr
       character(len=64) :: values
 
-      ! After detachment CE_flag is false, but CE_init can still be true.
       write (*, '(/,1x,a)') 'check the photo hook after common envelope detachment'
       call new_binary(b)
       call write_test_photo(iounit, with_CE=.true., detached=.true.)
@@ -367,6 +383,8 @@ contains
    end subroutine read_companion_mass
 
 
+   !> Check that a short binary state record stops the photo read.
+   !! The reader should return a positive I/O error before a later read reaches end of file.
    subroutine test_truncated_binary_photo
       type(binary_info), pointer :: b
       integer :: iounit, ierr
@@ -377,7 +395,6 @@ contains
       call new_binary(b)
       call write_test_photo(iounit, with_CE=.false.)
 
-      ! Shorten the binary state record. Report the error before the next read returns EOF.
       rewind(iounit)
       read(iounit)  ! skip the version number
       write(iounit) 0d0
@@ -387,6 +404,8 @@ contains
    end subroutine test_truncated_binary_photo
 
 
+   !> Shorten the CE record in an otherwise valid binary photo.
+   !! The reader should return a positive I/O error before the default photo hook can clear ierr.
    subroutine test_truncated_CE_arrays
       type(binary_info), pointer :: b
       integer :: iounit, ierr
@@ -395,7 +414,6 @@ contains
       call new_binary(b)
       call write_test_photo(iounit, with_CE=.true.)
 
-      ! Shorten just the CE record. The default photo hook would clear ierr.
       backspace(iounit)
       write(iounit) 0d0
       call read_test_photo(b, iounit, ierr)
@@ -433,7 +451,7 @@ contains
    end subroutine read_test_photo
 
 
-   ! All the routines call this, so we simplify by providing one wrapper.
+   ! Most restart tests use the same termination photo, so write it in one place.
    subroutine write_test_photo(iounit, with_CE, detached)
       integer, intent(out) :: iounit
       logical, intent(in) :: with_CE

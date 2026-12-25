@@ -8,6 +8,9 @@ module test_binary_transfer
 
 contains
 
+   !> Check how time_delta_coeff scales the timestep limit from the donor's Roche lobe gap.
+   !! The fractional change is 0.002/0.1 = 0.02, twice fr. The next timestep should be 5 yr
+   !! for time_delta_coeff = 1 and 2.5 yr for time_delta_coeff = 0.5.
    subroutine test_time_delta_coeff
       type(binary_info), pointer :: b
       type(star_info), pointer :: s
@@ -28,7 +31,7 @@ contains
       b%max_timestep = 10d0  ! current max timestep
       s%time_step = 10d0  ! current time step
 
-      ! Only the change in Roche lobe overflow should limit the timestep.
+      ! Disable the other timestep limits.
       s%star_mass = 1d0
       s%he_core_mass = 1d0
       b%env_old(b%d_i) = 0d0
@@ -46,7 +49,7 @@ contains
       b%varcontrol_post_ms = 0d0
 
       b%rl_relative_gap_old(b%d_i) = -0.102d0
-      b%rl_relative_gap(b%d_i) = -0.100d0  ! so change = -2d-3
+      b%rl_relative_gap(b%d_i) = -0.100d0  ! old gap minus current gap = -2d-3
       b%fr = 1d-2
       b%fr_limit = 1d-2
       b%fr_dt_limit = 0d0
@@ -63,7 +66,7 @@ contains
 
       b%max_timestep = 10d0
       b%time_delta_coeff = 0.5d0
-      ! now fr is effectively 0.5d-2, so timestep cut in 4 this time
+      ! The allowed change is now fr*time_delta_coeff = 5d-3.
       res = binary_pick_next_timestep(b)
       if (res /= keep_going) call mesa_error(__FILE__, __LINE__, 'failed with time_delta_coeff = 0.5')
 
@@ -75,12 +78,14 @@ contains
    end subroutine test_time_delta_coeff
 
 
+   !> Check the fraction lost through L2 at two transfer rates against the disk solutions in test_output.
+   !! For the 20 + 10 Msun binary, fL2 is about 0.90 at 1d-3 Msun/yr and 0.21 at 1d-4 Msun/yr.
+   !! With no mass transfer, fL2 should be zero.
    subroutine test_L2_mass_loss_fraction
       integer :: ierr
       real(dp) :: fL2
       include 'formats'
 
-      ! Test accretion disk functions
       write (*, '(/,1x,a)') 'check L2_mass_loss_fraction behavior'
       write (*, *) 'The fraction of transferred mass lost through L2 is between 0 and 1.'
 
@@ -101,6 +106,9 @@ contains
    end subroutine test_L2_mass_loss_fraction
 
 
+   !> Use a 10 Msun black hole as star 1 and then as star 2.
+   !! In either case it should be the accretor and the period should reflect the total mass of 11 Msun.
+   !! For zero spin, eta = 1 - sqrt(8/9) and eta*mdot_Edd*c^2 = L_Edd.
    subroutine test_point_mass_accretion
       type(binary_info), pointer :: b
       real(dp) :: mdot, eta, L_edd
@@ -138,6 +146,9 @@ contains
    end subroutine test_point_mass_accretion
 
 
+   !> Vary the accretor radius across the stream's distance of closest approach, r_min.
+   !! At R2 = r_min/2 a disk supplies j_Kep at the surface. At R2 = 2*r_min the stream hits star 2
+   !! directly and j/j_Kep = sqrt(1.7*r_min/R2).
    subroutine test_accreted_material_j
       type(binary_info), pointer :: b
       real(dp) :: r_min, j_kep
@@ -161,6 +172,9 @@ contains
    end subroutine test_accreted_material_j
 
 
+   !> Check that each star uses its own Bondi-Hoyle efficiency and wind transfer limit.
+   !! For identical stars, doubling wind_BH_alpha_2 should double the fraction of star 2's wind captured.
+   !! Then disable transfer from star 1 and limit star 2 to 1d-3. Expect f1 = 0 and f2 = 1d-3.
    subroutine test_wind_transfer
       type(binary_info), pointer :: b
       integer :: ierr
@@ -190,6 +204,9 @@ contains
    end subroutine test_wind_transfer
 
 
+   !> Check that each star uses its own wind controls, including when its companion is a point mass.
+   !! The enhancement is 1 + B_wind*min(R/RL, 1/2)^6. Turning it off for one star should leave
+   !! the other star's wind unchanged.
    subroutine test_wind_enhancement
       real(dp), parameter :: wind_1 = 1d0 + 128d0/2**6, wind_2 = 1d0 + 64d0/4**6
       type(binary_info), pointer :: b
@@ -277,6 +294,9 @@ contains
    end subroutine check_wind
 
 
+   !> Exchange donor and accretor to check that adjust_mdots counts the transferred mass once.
+   !! The donor loses the full amount. If the accretor was at the implicit wind limit, it already
+   !! received this material. The donor's wind flag should have no effect.
    subroutine test_implicit_wind
       type(binary_info), pointer :: b
       integer :: i, j
@@ -305,7 +325,6 @@ contains
             b% s1% was_in_implicit_wind_limit = j == 1
             b% s2% was_in_implicit_wind_limit = j == 2
             call adjust_mdots(b)
-            ! An accretor at the implicit wind limit has already received this material.
             expected = merge(0d0, 1d0, j == b% a_i)
             write (label, '(3(a,i0))') 'donor = ', i, ', accretor = ', b% a_i, ', star at wind limit = ', j
             call check_result(trim(label) // ', donor mass loss', b% s_donor% mstar_dot == saved_mdot)
