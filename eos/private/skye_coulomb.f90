@@ -23,11 +23,14 @@ module skye_coulomb
    use auto_diff
    use const_def, only: dp, pi, rbohr, qe, amu, me, boltzm, five_thirds, kerg
    use skye_coulomb_solid
+   use skye_solid_phase, only: first_order, solid_for_phase => ocp_solid_free_energy, &
+                               screening_for_phase => ocp_solid_screening_free_energy_correction
    use skye_coulomb_liquid
 
    implicit none
 
    logical, parameter :: dbg = .false.
+   real(dp), parameter :: blur_width = 1d2, num_blur_widths = 20d0
 
    private
 
@@ -100,19 +103,12 @@ module skye_coulomb
       ! F -> F - Smix.
       F_phase_independent = F_phase_independent - Smix
 
+      ! Change the units from (free energy per kT per ion) to (erg/g).
+      kT = temp * kerg / (abar * amu)
 
       ! Compute free energy correction for liquid and solid phase.
       call nonideal_corrections_by_phase(NMIX,AY,AZion,ACMI,min_gamma_for_solid, max_gamma_for_liquid,&
-          Skye_solid_mixing_rule, temp,GAME,RS,Zmean, Z2mean, Z52, Z53, Z321, dF_liq, dF_sol)
-
-      ! Add electron exchange-correlation energy
-      dF_liq = dF_liq + F_phase_independent
-      dF_sol = dF_sol + F_phase_independent
-
-      ! Change the units from (free energy per kT per ion) to (erg/g).
-      kT = temp * kerg / (abar * amu)
-      dF_liq = dF_liq * kT
-      dF_sol = dF_sol * kT
+          Skye_solid_mixing_rule, temp,GAME,RS,Zmean, Z2mean, Z52, Z53, Z321, F_phase_independent, kT, dF_liq, dF_sol)
 
       ! Produce a smoothed version of the phase transition to extract the latent heat
       call decide_phase(dF_liq, dF_sol, kT, temp, rho, dF, phase, latent_ddlnT, latent_ddlnRho)
@@ -140,7 +136,6 @@ module skye_coulomb
       type(auto_diff_real_2var_order3), intent(out) :: dF, phase, latent_ddlnT, latent_ddlnRho
 
       type(auto_diff_real_2var_order3) :: blur, dF_blur, latent_S
-      real(dp), parameter :: blur_width = 1d2
 
       ! Pick the phase with the minimum free energy
       dF = min(dF_liq, dF_sol)
@@ -150,9 +145,9 @@ module skye_coulomb
       blur = kT / blur_width
 
       ! Avoid overflow or underflow
-      if (dF_liq < dF_sol - 20d0*blur) then
+      if (dF_liq < dF_sol - num_blur_widths*blur) then
          phase = 0d0
-      else if (dF_sol < dF_liq - 20d0*blur) then
+      else if (dF_sol < dF_liq - num_blur_widths*blur) then
          phase = 1d0
       else
          ! Mix phases with a blur (softmin)
@@ -211,51 +206,91 @@ module skye_coulomb
    !! @param Z2mean The mean squared ion charge (mass fraction weighted)
    !! @param Z53mean The mean of ion charge to the 5/3 power (mass fraction weighted)
    !! @param Z321mean The mean of Z(Z+1)^(3/2), where Z is the ion charge (mass fraction weighted)
-   !! @param dF_liq Liquid free energy correction per ion per kT
-   !! @param dF_sol Solid free energy correction per ion per kT
+   !! @param F_phase_independent Common free energy correction per ion per kT
+   !! @param kT Conversion from free energy per ion per kT to erg/g
+   !! @param dF_liq Liquid free energy correction in erg/g
+   !! @param dF_sol Solid free energy correction in erg/g
    subroutine nonideal_corrections_by_phase(NMIX,AY,AZion,ACMI,min_gamma_for_solid, max_gamma_for_liquid,&
-                       Skye_solid_mixing_rule, temp,GAME,RS,Zmean, Z2mean, Z52, Z53, Z321, dF_liq, dF_sol)
+                       Skye_solid_mixing_rule, temp,GAME,RS,Zmean, Z2mean, Z52, Z53, Z321, F_phase_independent, kT, dF_liq, dF_sol)
       ! Inputs
       integer, intent(in) :: NMIX
       real(dp), intent(in) :: AZion(:), ACMI(:), AY(:), Zmean, Z2mean, Z52, Z53, Z321, &
                               min_gamma_for_solid, max_gamma_for_liquid
-      type(auto_diff_real_2var_order3), intent(in) :: temp, GAME, RS
+      type(auto_diff_real_2var_order3), intent(in) :: temp, GAME, RS, F_phase_independent, kT
       character(len=128), intent(in) :: Skye_solid_mixing_rule
 
       ! Intermediates and constants
       integer :: i
-      type(auto_diff_real_2var_order3) :: Fliq, f
+      type(auto_diff_real_2var_order3) :: Fliq(NMIX), f, FMIX, blur
+      type(auto_diff_real_2var_order1) :: Fscr
+      real(dp) :: max_Gamma
       real(dp), parameter :: TINY=1.d-7
 
       ! Output
       type(auto_diff_real_2var_order3), intent(out) :: dF_liq, dF_sol
 
       dF_liq = 0d0
-      dF_sol = 0d0
+      max_Gamma = 0d0
 
-      ! Composition loop
+      ! Composition loop for the liquid
       do i=1,nmix
          if (AY(i) > TINY .and. AZion(i) /= 0d0) then  ! skip low-abundance species and neutrons
 
             ! The solid screening fit also uses the liquid correction in the non-degenerate limit.
-            Fliq = ocp_liquid_screening_free_energy_correction(AZion(i), GAME, RS)
+            Fliq(i) = ocp_liquid_screening_free_energy_correction(AZion(i), GAME, RS)
 
             ! Add up non-ideal corrections
-            f = extrapolate_free_energy(0, temp, RS, AZion(i), ACMI(i), min_gamma_for_solid, max_gamma_for_liquid)
-            f = f + Fliq
+            f = extrapolate_free_energy(0, temp, RS, AZion(i), ACMI(i), &
+                  min_gamma_for_solid, max_gamma_for_liquid, for_phase=.false.)
+            f = f + Fliq(i)
             dF_liq = dF_liq + AY(i) * f
 
-            f = extrapolate_free_energy(1, temp, RS, AZion(i), ACMI(i), min_gamma_for_solid, max_gamma_for_liquid)
-            f = f + ocp_solid_screening_free_energy_correction(AZion(i), ACMI(i), GAME, RS, Fliq)
-            dF_sol = dF_sol + AY(i) * f
-
+            max_Gamma = max(max_Gamma, GAME%val * pre_z(int(AZion(i)))% z5_3)
          end if
       end do
 
       ! Corrections to the linear mixing rule:
       dF_liq = dF_liq + liquid_mixing_rule_correction(RS,GAME,Zmean,Z2mean,Z52,Z53,Z321)
       ! solid phase (only Madelung contribution) [22.12.12]
-      dF_sol = dF_sol + solid_mixing_rule_correction(Skye_solid_mixing_rule, NMIX, AY, AZion, GAME)
+      FMIX = solid_mixing_rule_correction(Skye_solid_mixing_rule, NMIX, AY, AZion, GAME)
+
+      ! Add electron exchange-correlation energy and mixing entropy.
+      ! Compare the free energies in erg/g, as in decide_phase.
+      dF_liq = (dF_liq + F_phase_independent) * kT
+
+      ! If all ions require extrapolation of the solid fit, try the liquid
+      ! first. Otherwise compute the full solid derivatives just once.
+      if (max_Gamma < min_gamma_for_solid) then
+         dF_sol = 0d0
+         do i=1,nmix
+            if (AY(i) > TINY .and. AZion(i) /= 0d0) then
+               f = extrapolate_free_energy(1, temp, RS, AZion(i), ACMI(i), &
+                     min_gamma_for_solid, max_gamma_for_liquid, for_phase=.true.)
+               Fscr = screening_for_phase(AZion(i), ACMI(i), first_order(GAME), first_order(RS), first_order(Fliq(i)))
+               dF_sol%val = dF_sol%val + AY(i) * (f%val + Fscr%val)
+            end if
+         end do
+         dF_sol = ((dF_sol%val + FMIX%val) + F_phase_independent%val) * kT%val
+
+         ! The fit limit only sets the order of evaluation. Use the same
+         ! free energy comparison as decide_phase. Where phase = 0, the
+         ! liquid gives the free energy and the latent heat vanishes.
+         blur = kT / blur_width
+         if (dF_liq < dF_sol - num_blur_widths*blur) return
+      end if
+
+      ! In the solid and throughout the transition we need the solid
+      ! free energy and its derivatives through third order.
+      dF_sol = 0d0
+      do i=1,nmix
+         if (AY(i) > TINY .and. AZion(i) /= 0d0) then
+            f = extrapolate_free_energy(1, temp, RS, AZion(i), ACMI(i), &
+                  min_gamma_for_solid, max_gamma_for_liquid, for_phase=.false.)
+            f = f + ocp_solid_screening_free_energy_correction(AZion(i), ACMI(i), GAME, RS, Fliq(i))
+            dF_sol = dF_sol + AY(i) * f
+         end if
+      end do
+      dF_sol = (dF_sol + FMIX + F_phase_independent) * kT
 
    end subroutine nonideal_corrections_by_phase
 
@@ -270,9 +305,11 @@ module skye_coulomb
    !! @param Zion Charge of the species of interest in electron charges.
    !! @param CMI Mass of the species of interest in AMU.
    !! @param F non-ideal free energy per ion per kT
-   function extrapolate_free_energy(LIQSOL, temp, RS, Zion, CMI, min_gamma_for_solid, max_gamma_for_liquid) result(F)
+   !! @param for_phase Evaluate the solid fit only to the order needed to compare the phases.
+   function extrapolate_free_energy(LIQSOL, temp, RS, Zion, CMI, min_gamma_for_solid, max_gamma_for_liquid, for_phase) result(F)
       ! Inputs
       integer, intent(in) :: LIQSOL
+      logical, intent(in) :: for_phase
       type(auto_diff_real_2var_order3), intent(in) :: temp, RS
       real(dp), intent(in) :: Zion, CMI, min_gamma_for_solid, max_gamma_for_liquid
 
@@ -289,7 +326,7 @@ module skye_coulomb
 
       if ((LIQSOL == 0 .and. GAMI < max_gamma_for_liquid) .or. (LIQSOL == 1 .and. GAMI > min_gamma_for_solid)) then
          ! No extrapolation needed
-         F = ocp_free_energy(LIQSOL, Zion, CMI, GAMI, TPT)
+         F = ocp_free_energy(LIQSOL, Zion, CMI, GAMI, TPT, for_phase)
          if (dbg) then
             write(*,*) 'Species:', Zion, 'LIQSOL', LIQSOL, 'Normal, GAMI:', GAMI%val, 'F', F%val
          end if
@@ -317,7 +354,7 @@ module skye_coulomb
          tp=g*COTPT/sqrt(RS)                  ! T_p/T
 
          ! Compute boundary free energy
-         F = ocp_free_energy(LIQSOL, Zion, CMI, g, tp)
+         F = ocp_free_energy(LIQSOL, Zion, CMI, g, tp, for_phase)
 
          ! Extract derivative at boundary
          dF_dlnT = differentiate_1(F) * temp_boundary
@@ -331,25 +368,29 @@ module skye_coulomb
          ! independent of temperature but dependent on density.
          temp_boundary = temp * GAMI / gamma_boundary
 
-         ! Next, construct a dummy operator
-         ! with d(fake_dens)/d(dens) = 1.
-         ! The value doesn't matter because only derivatives
-         ! of this will be used in the chain rule for the
-         ! substitution.
-         fake_dens = 0d0
-         fake_dens%d1val2 = 1d0
+         ! The value of F needs dF/dlnT at the boundary. Only derivatives
+         ! of the extrapolation need the density dependence of that boundary.
+         if (.not. for_phase) then
+            ! Next, construct a dummy operator
+            ! with d(fake_dens)/d(dens) = 1.
+            ! The value doesn't matter because only derivatives
+            ! of this will be used in the chain rule for the
+            ! substitution.
+            fake_dens = 0d0
+            fake_dens%d1val2 = 1d0
 
-         ! Then make the substitution. This uses the chain rule to replace all dependences on temperature with dependences
-         ! on temp_boundary, which in turn depends on rho. Note that the order of the arguments matters here: above we've
-         ! made temperature the first independent variable, so the thing we're substituting for it (temp_boundary) has to be
-         ! the first argument here.
-         dF_dlnT = make_binop(temp_boundary, fake_dens, &
-                     dF_dlnT%val, dF_dlnT%d1val1, dF_dlnT%d1val2, dF_dlnT%d2val1, dF_dlnT%d1val1_d1val2, &
-                     dF_dlnT%d2val2, dF_dlnT%d3val1, dF_dlnT%d2val1_d1val2, dF_dlnT%d1val1_d2val2, dF_dlnT%d3val2)
+            ! Then make the substitution. This uses the chain rule to replace all dependences on temperature with dependences
+            ! on temp_boundary, which in turn depends on rho. Note that the order of the arguments matters here: above we've
+            ! made temperature the first independent variable, so the thing we're substituting for it (temp_boundary) has to be
+            ! the first argument here.
+            dF_dlnT = make_binop(temp_boundary, fake_dens, &
+                        dF_dlnT%val, dF_dlnT%d1val1, dF_dlnT%d1val2, dF_dlnT%d2val1, dF_dlnT%d1val1_d1val2, &
+                        dF_dlnT%d2val2, dF_dlnT%d3val1, dF_dlnT%d2val1_d1val2, dF_dlnT%d1val1_d2val2, dF_dlnT%d3val2)
 
-         F = make_binop(temp_boundary, fake_dens, F%val, F%d1val1, F%d1val2, F%d2val1, &
-                     F%d1val1_d1val2, F%d2val2, F%d3val1,  &
-                     F%d2val1_d1val2, F%d1val1_d2val2, F%d3val2)
+            F = make_binop(temp_boundary, fake_dens, F%val, F%d1val1, F%d1val2, F%d2val1, &
+                        F%d1val1_d1val2, F%d2val2, F%d3val1,  &
+                        F%d2val1_d1val2, F%d1val1_d2val2, F%d3val2)
+         end if
 
          ! Extrapolate
          F = F + (1d0 - temp_boundary / temp) * dF_dlnT
@@ -368,11 +409,14 @@ module skye_coulomb
    !! @param GAMI Ion coupling parameter (Gamma_i)
    !! @param TPT effective T_p/T - ion quantum parameter
    !! @param F non-ideal free energy per ion per kT
-   function ocp_free_energy(LIQSOL, Zion, CMI, GAMI, TPT) result(F)
+   !! @param for_phase Use the first-order solid fit for the phase comparison.
+   function ocp_free_energy(LIQSOL, Zion, CMI, GAMI, TPT, for_phase) result(F)
       ! Inputs
       real(dp), intent(in) :: Zion, CMI
       integer, intent(in) :: LIQSOL
+      logical, intent(in) :: for_phase
       type(auto_diff_real_2var_order3), intent(in) :: GAMI, TPT
+      type(auto_diff_real_2var_order1) :: Fsol
 
       ! Output
       type(auto_diff_real_2var_order3) :: F
@@ -380,9 +424,12 @@ module skye_coulomb
       if (LIQSOL == 0) then
          F = classical_ocp_liquid_free_energy(GAMI)                  ! classical ion-ion interaction
          F = F + quantum_ocp_liquid_free_energy_correction(TPT)   ! quantum ion-ion corrections
+      else if (for_phase) then
+         Fsol = solid_for_phase(first_order(GAMI),first_order(TPT))
+         F = Fsol%val
+         F%d1val1 = Fsol%d1val1
       else
-         F = ocp_solid_harmonic_free_energy(GAMI,TPT)  ! harmonic classical and quantum ion-ion corrections
-         F = F + ocp_solid_anharmonic_free_energy(GAMI,TPT)  ! anharmonic classical and quantum ion-ion corrections
+         F = ocp_solid_free_energy(GAMI,TPT)
       end if
 
    end function ocp_free_energy
