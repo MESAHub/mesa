@@ -44,13 +44,14 @@
 
       subroutine set_mlt_vars(s, nzlo, nzhi, ierr, set_tau_conv)
          use star_utils, only: start_time, update_time, conv_time_scale
+         use turb_support, only: get_min_TDC_L_scale
          type (star_info), pointer :: s
          integer, intent(in) :: nzlo, nzhi
          integer, intent(out) :: ierr
          logical, intent(in), optional :: set_tau_conv
          integer :: k, op_err
          integer(i8) :: time0
-         real(dp) :: total
+         real(dp) :: total, min_TDC_L_scale
          logical :: make_gradr_sticky_in_solver_iters, set_tau, use_mlt_vc_tau_surface
          include 'formats'
          ierr = 0
@@ -62,11 +63,15 @@
          if (set_tau .and. s% have_mlt_vc .and. nzlo == 1) &
             use_mlt_vc_tau_surface = s% mlt_vc(1) > 0d0
          if (s% doing_timing) call start_time(s, time0, total)
+         ! The minimum luminosity scale for Q(Y) is the same at every face.
+         min_TDC_L_scale = 0d0
+         if (s% MLT_option == 'TDC' .and. s% have_mlt_vc .and. s% dt > 0d0 .and. &
+               .not. s% use_other_mlt_results) min_TDC_L_scale = get_min_TDC_L_scale(s)
 !$OMP PARALLEL DO PRIVATE(k,op_err,make_gradr_sticky_in_solver_iters) SCHEDULE(dynamic,2)
          do k = nzlo, nzhi
             op_err = 0
             call do1_mlt_2(s, k, make_gradr_sticky_in_solver_iters, op_err, &
-               set_tau_conv_in = set_tau)
+               set_tau_conv_in = set_tau, min_TDC_L_scale = min_TDC_L_scale)
             if (make_gradr_sticky_in_solver_iters .and. s% solver_iter > 3) then
                if (.not. s% fixed_gradr_for_rest_of_solver_iters(k)) then
                   s% fixed_gradr_for_rest_of_solver_iters(k) = &
@@ -87,7 +92,7 @@
 
       subroutine do1_mlt_2(s, k, &
             make_gradr_sticky_in_solver_iters, ierr, &
-            mixing_length_alpha_in, gradL_composition_term_in, set_tau_conv_in)
+            mixing_length_alpha_in, gradL_composition_term_in, set_tau_conv_in, min_TDC_L_scale)
          ! get convection info for point k
          use star_utils
          use turb_support, only: do1_mlt_eval
@@ -98,7 +103,7 @@
          logical, intent(out) :: make_gradr_sticky_in_solver_iters
          integer, intent(out) :: ierr
          real(dp), intent(in), optional :: &
-            mixing_length_alpha_in, gradL_composition_term_in
+            mixing_length_alpha_in, gradL_composition_term_in, min_TDC_L_scale
          logical, intent(in), optional :: set_tau_conv_in
 
          type(auto_diff_real_star_order1) :: gradr_factor
@@ -271,7 +276,7 @@
          call do1_mlt_eval(s, k, s% MLT_option, gradL_composition_term, &
             T_face_ad, P_face_ad, energy_face_ad, opacity_face_ad, rho_face_ad, chiRho_face_ad, chiT_face_ad, Cp_face_ad, &
             gradr_ad, grada_face_ad, scale_height_ad, mixing_length_alpha, &
-            mixing_type, gradT_ad, Y_face_ad, mlt_vc_ad, D_ad, Gamma_ad, mixing_length_ad, ierr)
+            mixing_type, gradT_ad, Y_face_ad, mlt_vc_ad, D_ad, Gamma_ad, mixing_length_ad, ierr, min_TDC_L_scale)
          if (ierr /= 0) then
             if (s% report_ierr) then
                write(*,*) 'ierr in do1_mlt_eval for k', k

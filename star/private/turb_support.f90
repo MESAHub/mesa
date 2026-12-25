@@ -34,6 +34,7 @@ private
 public :: get_gradT
 public :: do1_mlt_eval
 public :: Get_results
+public :: get_min_TDC_L_scale
 public :: get_TDC_dynamical_gradL
 
 contains
@@ -56,6 +57,17 @@ contains
          fallback = .true.
       end if
    end function check_if_must_fall_back_to_MLT
+
+
+   real(dp) function get_min_TDC_L_scale(s) result(scale)
+      type (star_info), pointer :: s
+
+      if (s% solver_iter == 0) then
+         scale = 1d-3*maxval(s% L(1:s% nz))
+      else
+         scale = 1d-3*maxval(s% L_start(1:s% nz))
+      end if
+   end function get_min_TDC_L_scale
 
 
    subroutine get_TDC_dynamical_gradL(s, k, gradL, tdc_gradL, ierr, mlt_vc_ad)
@@ -169,7 +181,7 @@ contains
          s, k, MLT_option, gradL_composition_term, &
          T_in, P_in, energy_in, opacity_in, rho_in, chiRho_in, chiT_in, Cp_in, &
          gradr_in, grada, scale_height, mixing_length_alpha, &
-         mixing_type, gradT, Y_face, mlt_vc, D, Gamma, mixing_length, ierr)
+         mixing_type, gradT, Y_face, mlt_vc, D, Gamma, mixing_length, ierr, min_TDC_L_scale)
       use chem_def, only: ih1
       use const_def, only: convective_mixing
       use starspots, only: starspot_tweak_gradr
@@ -180,6 +192,7 @@ contains
          T_in, P_in, energy_in, opacity_in, rho_in, chiRho_in, chiT_in, Cp_in, &
          gradr_in, grada, scale_height
       real(dp), intent(in) :: gradL_composition_term, mixing_length_alpha
+      real(dp), intent(in), optional :: min_TDC_L_scale
       integer, intent(out) :: mixing_type
       type(auto_diff_real_star_order1), intent(out) :: &
          gradT, Y_face, mlt_vc, D, Gamma, mixing_length
@@ -254,7 +267,7 @@ contains
             r, L, T, P, opacity, rho, dV, chiRho, chiT, Cp, gradr, grada, scale_height, &
             iso, XH1, cgrav, m, gradL_composition_term, mixing_length_alpha, &
             s% alpha_semiconvection, s% thermohaline_coeff, &
-            mixing_type, gradT, Y_face, conv_vel, D, Gamma, energy, ierr, mixing_length, s% mlt_vc_eff(k))
+            mixing_type, gradT, Y_face, conv_vel, D, Gamma, energy, ierr, mixing_length, s% mlt_vc_eff(k), min_TDC_L_scale)
       end if
       if (ierr /= 0) return
 
@@ -273,7 +286,7 @@ contains
          r, L, T, P, opacity, rho, dV, chiRho, chiT, Cp, gradr, grada, scale_height, &
          iso, XH1, cgrav, m, gradL_composition_term, mixing_length_alpha, &
          alpha_semiconvection, thermohaline_coeff, &
-         mixing_type, gradT, Y_face, conv_vel, D, Gamma, energy, ierr, mixing_length, mlt_vc_eff)
+         mixing_type, gradT, Y_face, conv_vel, D, Gamma, energy, ierr, mixing_length, mlt_vc_eff, min_TDC_L_scale)
       use const_def, only: convective_mixing
       use star_utils
       use tdc_hydro, only: compute_tdc_Eq_div_w_face
@@ -291,6 +304,7 @@ contains
       integer, intent(out) :: ierr
       type(auto_diff_real_star_order1), intent(out), optional :: mixing_length
       real(dp), intent(out), optional :: mlt_vc_eff
+      real(dp), intent(in), optional :: min_TDC_L_scale
 
       type(auto_diff_real_star_order1) :: &
          Pr, Pg, grav, Hp_for_mlt, Lambda, legacy_Lambda, mixing_length_alpha_ad, gradL, tdc_gradL, beta, &
@@ -451,10 +465,15 @@ contains
 
          ! Set scale for judging the TDC luminosity equation Q(Y)=0.
          ! Q has units of a luminosity, so the scale should be a luminosity.
-         if (s% solver_iter == 0) then
-            scale = max(abs(s% L(k)), 1d-3*maxval(s% L(1:s% nz)))
+         if (present(min_TDC_L_scale)) then
+            scale = min_TDC_L_scale
          else
-            scale = max(abs(s% L_start(k)), 1d-3*maxval(s% L_start(1:s% nz)))
+            scale = get_min_TDC_L_scale(s)
+         end if
+         if (s% solver_iter == 0) then
+            scale = max(abs(s% L(k)), scale)
+         else
+            scale = max(abs(s% L_start(k)), scale)
          end if
 
          have_Y_face_guess = s% use_TDC_Y_face_seeded_newton .and. s% doing_solver_iterations
