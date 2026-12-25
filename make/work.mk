@@ -1,5 +1,11 @@
 MAKE_DIR := $(MESA_DIR)/make
 BUILD_DIR ?= build
+
+# The same relative path is used under the work directory and MESA_DIR.
+ifneq ($(filter /% ..,$(BUILD_DIR) $(subst /, ,$(BUILD_DIR))),)
+  $(error BUILD_DIR must be a relative path inside the work directory)
+endif
+
 IN_WORK := true
 MODULE_PATH := .
 BUILD_DIR_work := $(MODULE_PATH)/$(BUILD_DIR)
@@ -11,7 +17,7 @@ $(BUILD_DIR_work)%/.:
 	mkdir -p $@
 
 clean:
-	@rm -rf $(BUILD_DIR_work)
+	@rm -rf "$(BUILD_DIR_work)"
 
 .PHONY: clean
 
