@@ -1,9 +1,8 @@
 MAKE_DIR := $(MESA_DIR)/make
-BUILD_DIR := $(MESA_DIR)/build
+BUILD_DIR ?= build
 IN_WORK := true
 MODULE_PATH := .
-MODULE_PATH_work := $(MODULE_PATH)
-BUILD_DIR_work := $(MODULE_PATH)/build
+BUILD_DIR_work := $(MODULE_PATH)/$(BUILD_DIR)
 
 $(BUILD_DIR_work)/.:
 	mkdir -p $@

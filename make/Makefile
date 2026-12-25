@@ -1,7 +1,7 @@
 # Don't forget to update the documentation when you change something here!
 
 ifneq ($(MANUAL_DIRS),true)
-BUILD_DIR_MODULE := $(BUILD_DIR)/$(MODULE_NAME)
+BUILD_DIR_MODULE := $(BUILD_DIR_)/$(MODULE_NAME)
 endif
 BUILD_DIR_$(MODULE_NAME) := $(BUILD_DIR_MODULE)
 MODULE_PATH_$(MODULE_NAME) := $(MODULE_PATH)

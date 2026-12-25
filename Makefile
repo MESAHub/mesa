@@ -31,7 +31,7 @@ print:
 ifneq ($(IN_WORK),true)
 
 clean:
-	@rm -rf $(BUILD_DIR)
+	@rm -rf $(BUILD_DIR_)
 
 all-build: $(MODULE_TARGETS)
 all-extract-data: $(addsuffix -extract-data,$(MODULE_TARGETS))
@@ -53,15 +53,16 @@ EXTERNAL_DEPENDS_ON := $(EXTERNAL_DEPENDS_ON_work)
 BINTYPE := executable
 INCLUDE_DIRS := $(INCLUDE_DIRS_work)
 MODULE_PATH := $(MODULE_PATH_work)
-MODULE_MAKEFILE := $(MODULE_PATH_work)
+MODULE_MAKEFILE := $(MODULE_MAKEFILE_work)
 MANUAL_DIRS := true
-BUILD_DIR_MODULE := $(MODULE_PATH)/build
+BUILD_DIR_MODULE := $(BUILD_DIR_work)
 
 include $(MAKE_DIR)/Makefile
 
+all: $(OBJ_OUT)
 .DEFAULT_GOAL := $(MODULE_NAME)
 
-.PHONY: $(MODULE_TARGETS) $(addsuffix -extract-data,$(MODULE_TARGETS)) $(addsuffix -check,$(MODULE_TARGETS)) $(addsuffix -install,$(MODULE_TARGETS)) $(TOOL_TARGETS) clean
+.PHONY: all $(MODULE_TARGETS) $(addsuffix -extract-data,$(MODULE_TARGETS)) $(addsuffix -check,$(MODULE_TARGETS)) $(addsuffix -install,$(MODULE_TARGETS)) $(TOOL_TARGETS) clean
 
 endif
 
