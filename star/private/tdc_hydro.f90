@@ -416,10 +416,11 @@ contains
    end function compute_tdc_Eq_div_w_cell
 
 
-   function compute_tdc_Eq_div_w_face(s, k, ierr) result(Eq_div_w)
+   function compute_tdc_Eq_div_w_face(s, k, ierr, Chi_div_w_out) result(Eq_div_w)
       type(star_info), pointer :: s
       integer, intent(in) :: k
       integer, intent(out) :: ierr
+      type(auto_diff_real_star_order1), intent(out), optional :: Chi_div_w_out
       type(auto_diff_real_star_order1) :: Eq_div_w
       type(auto_diff_real_star_order1) :: &
          Eq_div_w_m1, d_v_div_r, Chi_div_w, w_face, w_momentum
@@ -464,6 +465,7 @@ contains
          s%Eq(k) = Eq_div_w%val*w_face%val
          s%Eq_ad(k) = Eq_div_w*w_face
       end if
+      if (present(Chi_div_w_out)) Chi_div_w_out = Chi_div_w
    end function compute_tdc_Eq_div_w_face
 
    ! for v_flag only. face centered Uq for hydro_momentum
@@ -518,10 +520,11 @@ contains
    end function compute_tdc_Uq_face
 
    ! for u_flag only. cell centered Uq as source for Reimann flux.
-   function compute_tdc_Uq_dm_cell(s, k, ierr) result(Uq_cell)  ! cm s^-2, acceleration
+   function compute_tdc_Uq_dm_cell(s, k, ierr, Chi_div_w) result(Uq_cell)  ! cm s^-2, acceleration
       type(star_info), pointer :: s
       integer, intent(in) :: k
       integer, intent(out) :: ierr
+      type(auto_diff_real_star_order1), intent(in), optional :: Chi_div_w(:)
       type(auto_diff_real_star_order1) :: Chi_00, Chi_p1, w_00, w_p1, r_cell, Uq_cell
       include 'formats'
       ierr = 0
@@ -533,6 +536,19 @@ contains
          ! Use the same lagged cell radius as the u/r strain.
          r_cell = s% rmid_start(k)
 
+         ! Initialization precedes the solver's face loop.
+         if (present(Chi_div_w)) then
+            Chi_00 = Chi_div_w(k)
+            if (k < s%nz) Chi_p1 = Chi_div_w(k+1)
+         else
+            Chi_00 = compute_Chi_div_w_face(s, k, ierr)
+            if (ierr /= 0) return
+            if (k < s%nz) then
+               Chi_p1 = compute_Chi_div_w_face(s, k+1, ierr)
+               if (ierr /= 0) return
+            end if
+         end if
+
          if (s% okay_to_set_mlt_vc .and. &
             s% TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation) then
             w_00 = get_mlt_vc_start(s,k)/sqrt_2_div_3
@@ -540,8 +556,7 @@ contains
             w_00 = s% mlt_vc_ad(k)/sqrt_2_div_3
          end if
 
-         Chi_00 = compute_Chi_div_w_face(s, k, ierr) * w_00
-         if (ierr /= 0) return
+         Chi_00 = Chi_00*w_00
 
          if (k < s% nz) then
             if (s% okay_to_set_mlt_vc .and. &
@@ -551,8 +566,7 @@ contains
                w_p1 = shift_p1(s% mlt_vc_ad(k+1))/sqrt_2_div_3
             end if
 
-            Chi_p1 = shift_p1(compute_Chi_div_w_face(s, k+1, ierr))*w_p1
-            if (ierr /= 0) return
+            Chi_p1 = shift_p1(Chi_p1)*w_p1
          else
             Chi_p1 = compute_Chi_div_w_inner_boundary(s, ierr)
             if (ierr /= 0) return

@@ -236,8 +236,7 @@
             use hydro_rsp2, only: compute_Uq_face, compute_Uq_dm_cell
             use hydro_riemann, only: get_RTI_momentum_diffusion
             use tdc_hydro, only: &
-               compute_tdc_Eq_cell, compute_tdc_Eq_div_w_face, &
-               compute_tdc_Eq_div_w_inner_boundary, &
+               compute_tdc_Eq_cell, compute_tdc_Eq_div_w_inner_boundary, &
                compute_tdc_Uq_face, compute_tdc_Uq_dm_cell
             integer, intent(out) :: ierr
             type(auto_diff_real_star_order1) :: &
@@ -326,12 +325,10 @@
                      have_v_viscous_work = .true.
                   end if
                else
-                  Eq_00 = compute_tdc_Eq_div_w_face(s, k, ierr)
-                  if (ierr /= 0) return
+                  Eq_00 = s% Eq_div_w_ad(k)
                   Eq_ad = 0.5d0*Eq_00*s%mlt_vc_ad(k)/sqrt_2_div_3
                   if (k < s%nz) then
-                     Eq_p1 = shift_p1(compute_tdc_Eq_div_w_face(s, k+1, ierr))
-                     if (ierr /= 0) return
+                     Eq_p1 = shift_p1(s% Eq_div_w_ad(k+1))
                      Eq_ad = Eq_ad + 0.5d0*Eq_p1* &
                         shift_p1(s%mlt_vc_ad(k+1))/sqrt_2_div_3
                   else if (s%TDC_include_inner_boundary_eddy_viscosity .and. &
@@ -344,7 +341,7 @@
                end if
                if (ierr /= 0) return
                if (include_dke_dt .and. s% u_flag) then
-                  Uq_00 = compute_tdc_Uq_dm_cell(s, k, ierr)/s%dm(k)
+                  Uq_00 = compute_tdc_Uq_dm_cell(s, k, ierr, s% Chi_div_w_ad)/s%dm(k)
                   if (ierr /= 0) return
                   v_00 = 0.5d0*(wrap_u_00(s,k) + s%u_start(k))
                   viscous_work_ad = v_00*Uq_00

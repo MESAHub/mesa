@@ -49,6 +49,7 @@
          use hydro_momentum, only: do1_momentum_eqn, do1_radius_eqn
          use hydro_chem_eqns, only: do_chem_eqns, do1_chem_eqns
          use hydro_energy, only: do1_energy_eqn
+         use tdc_hydro, only: compute_tdc_Eq_div_w_face
          use hydro_temperature, only: do1_dlnT_dm_eqn
          use hydro_rsp2, only: do1_turbulent_energy_eqn, do1_rsp2_L_eqn, do1_rsp2_flux_eqn
          use hydro_alpha_rti_eqns, only: do1_dalpha_RTI_dt_eqn
@@ -158,6 +159,21 @@
                   write(*,*) 'ierr from other_momentum_implicit'
                return
             end if
+         end if
+
+         ! Both cells sharing a face need the same viscous stress and heating
+         ! coefficients. Evaluate them once per face for this trial.
+         if (associated(s% Chi_div_w_ad)) then
+!$OMP PARALLEL DO PRIVATE(op_err,k) SCHEDULE(dynamic,2)
+            do k = 1, nz
+               s% Eq_div_w_ad(k) = compute_tdc_Eq_div_w_face(s, k, op_err, s% Chi_div_w_ad(k))
+               if (op_err /= 0) then
+!$OMP ATOMIC WRITE
+                  ierr = op_err
+               end if
+            end do
+!$OMP END PARALLEL DO
+            if (ierr /= 0) return
          end if
 
 !$OMP PARALLEL DO PRIVATE(op_err,k) SCHEDULE(dynamic,2)

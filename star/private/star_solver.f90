@@ -180,6 +180,7 @@
             rsp2_flux_Peos(:), rsp2_flux_T(:), rsp2_flux_dY(:), rsp2_flux_linear(:)
 
          call do_solver_work()
+         if (associated(s% Chi_div_w_ad)) deallocate(s% Chi_div_w_ad, s% Eq_div_w_ad)
          ! Split it this way so we can guarantee cleanup() gets called once do_solver_work finishes
          ! Otherwise all the pointers will leak memory.
          call cleanup()
@@ -194,6 +195,11 @@
             err_msg = ''
 
             nz = s% nz
+            if (s% u_flag .and. .not. s% RSP2_flag .and. s% MLT_option == 'TDC' .and. &
+                  s% TDC_alpha_M > 0d0 .and. s% TDC_include_eturb_in_energy_equation .and. &
+                  s% i_dlnE_dt > 0 .and. s% i_dlnE_dt <= nvar) then
+               allocate(s% Chi_div_w_ad(nz), s% Eq_div_w_ad(nz))
+            end if
             report_rsp2_flux = s% RSP2_report_flux_solver .and. s% RSP2_flag .and. &
                s% i_rsp2_flux > 0 .and. s% i_Y > 0 .and. nz > 1
 

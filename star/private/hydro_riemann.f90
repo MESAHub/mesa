@@ -223,7 +223,7 @@
                Uq_cell = compute_Uq_dm_cell(s, k, ierr)
                if (ierr /= 0) return
             else if (s% MLT_option == 'TDC' .and. s% TDC_alpha_M > 0d0) then
-               Uq_cell = compute_tdc_Uq_dm_cell(s, k, ierr)
+               Uq_cell = compute_tdc_Uq_dm_cell(s, k, ierr, s% Chi_div_w_ad)
                if (ierr /= 0) return
             end if
          end if

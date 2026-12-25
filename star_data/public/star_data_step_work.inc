@@ -1018,6 +1018,7 @@
          real(dp), pointer, dimension(:) :: AF1=>null() ! for factored jacobian
 
          real(dp), pointer :: solver_dx(:,:)=>null(), solver_dx1(:)=>null()
+         type(auto_diff_real_star_order1), pointer :: Chi_div_w_ad(:) => null(), Eq_div_w_ad(:) => null()
          integer :: solver_iter, solver_adjust_iter
          real(dp), pointer :: x_scale(:,:)=>null(), x_scale1(:)=>null()
 
