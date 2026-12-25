@@ -89,7 +89,7 @@
     do_history_file, history_interval, write_header_frequency, terminal_interval, &
     terminal_show_age_units, terminal_show_timestep_units, terminal_show_log_dt, terminal_show_log_age, &
     num_trace_history_values, trace_history_value_name, write_profiles_flag, profile_interval, &
-    priority_profile_interval, log_directory, star_history_name, star_history_header_name, &
+    priority_profile_interval, log_directory, log_file_format, star_history_name, star_history_header_name, &
     star_history_dbl_format, star_history_int_format, star_history_txt_format, extra_terminal_output_file, &
     profiles_index_name, profile_data_prefix, profile_data_suffix, profile_data_header_suffix, &
     profile_int_format, profile_txt_format, profile_dbl_format, profile_header_include_sys_details, &
@@ -643,6 +643,7 @@
 
 
  subroutine check_controls(s, ierr)
+    use log_hdf5, only: valid_log_file_format
     type (star_info), pointer :: s
     integer, intent(out) :: ierr
 
@@ -652,6 +653,15 @@
        write(*,'(A)')
        write(*,*) "Invalid choice for energy_eqn_option"
        write(*,*) "Available options are 'dedt' or 'eps_grav'"
+       write(*,'(A)')
+       ierr = -1
+       return
+    end if
+
+    if (.not. valid_log_file_format(s% log_file_format)) then
+       write(*,'(A)')
+       write(*,'(A)') "Invalid choice for log_file_format: '" // trim(s% log_file_format) // "'"
+       write(*,'(A)') "Available options are 'ascii' or 'hdf5'"
        write(*,'(A)')
        ierr = -1
        return
@@ -924,6 +934,7 @@
  s% trace_history_value_name = trace_history_value_name
 
  s% log_directory = log_directory
+ s% log_file_format = log_file_format
  s% star_history_name = star_history_name
  s% star_history_header_name = star_history_header_name
  s% star_history_dbl_format = star_history_dbl_format
@@ -2628,6 +2639,7 @@ s% gradT_excess_max_log_tau_full_off = gradT_excess_max_log_tau_full_off
  trace_history_value_name = s% trace_history_value_name
 
  log_directory = s% log_directory
+ log_file_format = s% log_file_format
 
  star_history_name = s% star_history_name
  star_history_header_name = s% star_history_header_name

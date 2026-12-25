@@ -731,6 +731,7 @@
 
       subroutine set_history_columns(id, history_columns_file, report, ierr)
          use utils_lib, only: realloc_integer
+         use log_hdf5, only: log_file_name
          integer, intent(in) :: id
          character (len=*), intent(in) :: history_columns_file
          logical, intent(in) :: report
@@ -771,7 +772,7 @@
          if (ierr /= 0) return
          if (associated(old_history_column_spec)) then
             ! check that haven't changed the cols specs for an existing log file
-            fname = trim(s% log_directory) // '/' // trim(s% star_history_name)
+            fname = trim(s% log_directory) // '/' // trim(log_file_name(s, s% star_history_name))
             inquire(file=trim(fname), exist=history_file_exists)
             if (history_file_exists) then
                if (capacity /= size(old_history_column_spec)) then

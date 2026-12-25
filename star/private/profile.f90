@@ -365,6 +365,7 @@
          use pulse, only: export_pulse_data
          use math_lib, only: math_backend
          use utils_lib, only: mkdir, folder_exists
+         use log_hdf5, only: log_hdf5_t, use_hdf5_logs, log_file_name
 
          type (star_info), pointer :: s
          character (len=*) :: fname
@@ -375,7 +376,7 @@
          integer, intent(out) :: ierr
 
          real(dp) :: mstar, dt
-         integer :: io, i, j, jj, nz, col, k, kk, n, species, &
+         integer :: io, i, j, jj, nz, col, k, kk, n, row, species, &
             num_specs, numcols, num_extra_cols, num_extra_header_items, num_digits
          integer, pointer :: chem_id(:)
          logical, parameter :: dbg = .false.
@@ -384,8 +385,16 @@
             extra_col_names(:), extra_header_item_names(:)
          real(dp), pointer :: extra_col_vals(:,:), extra_header_item_vals(:)
          type(net_general_info),pointer :: g=>null()
+         logical :: write_ascii, write_hdf5
+         type (log_hdf5_t) :: h5
+         character (len=maxlen_profile_column_name), allocatable :: h5_names(:)
+         real(dp), allocatable :: h5_vals(:,:)  ! (columns, rows)
+         logical, allocatable :: h5_is_int(:)
 
          include "formats"
+
+         write_hdf5 = write_flag .and. use_hdf5_logs(s)
+         write_ascii = write_flag .and. .not. write_hdf5
 
          dbl_fmt = s% profile_dbl_format
          int_fmt = s% profile_int_format
@@ -481,15 +490,24 @@
          if (write_flag) then
             if(.not. folder_exists(trim(s% log_directory))) call mkdir(trim(s% log_directory))
 
-            if (len_trim(s% profile_data_header_suffix) == 0) then
-               fname1 = fname
+            if (write_hdf5) then
+               ! the file itself is written at the end, once all the values are known
+               fname1 = log_file_name(s, fname)
+               allocate( &
+                  h5_names(numcols+num_extra_cols), &
+                  h5_is_int(numcols+num_extra_cols), stat=ierr)
+               if (ierr /= 0) return
             else
-               fname1 = trim(fname) // s% profile_data_header_suffix
-            end if
-            open(newunit=io, file=trim(fname1), action='write', status='replace', iostat=ierr)
-            if (ierr /= 0) then
-               write(*,*) 'failed to open ' // trim(fname1)
-               return
+               if (len_trim(s% profile_data_header_suffix) == 0) then
+                  fname1 = fname
+               else
+                  fname1 = trim(fname) // s% profile_data_header_suffix
+               end if
+               open(newunit=io, file=trim(fname1), action='write', status='replace', iostat=ierr)
+               if (ierr /= 0) then
+                  write(*,*) 'failed to open ' // trim(fname1)
+                  return
+               end if
             end if
 
             num_extra_header_items = s% how_many_extra_profile_header_items(s% id)
@@ -516,89 +534,13 @@
                end do
             end if
 
-            do i=1, 3
-               col = 0
-               call do_integer(i, 'model_number', s% model_number)
-               call do_integer(i, 'num_zones', s% nz)
-               call do_val(i, 'initial_mass', s% initial_mass)
-               call do_val(i, 'initial_z', s% initial_z)
-               call do_val(i, 'star_age', s% star_age)
-               call do_val(i, 'time_step', s% time_step)
-
-               if (s% M_center /= 0d0) &
-                  call do_val(i, 'M_center', s% M_center)
-               if (s% v_center /= 0d0) &
-                  call do_val(i, 'v_center', s% v_center)
-               if (s% R_center /= 0d0) &
-                  call do_val(i, 'R_center', s% R_center)
-               if (s% L_center /= 0d0) &
-                  call do_val(i, 'L_center', s% L_center)
-
-               call do_val(i, 'Teff', s% Teff)
-               call do_val(i, 'photosphere_L', s% photosphere_L)
-               call do_val(i, 'photosphere_r', s% photosphere_r)
-
-               call do_val(i, 'center_eta', s% center_degeneracy)
-               call do_val(i, 'center_h1', s% center_h1)
-               call do_val(i, 'center_he3', s% center_he3)
-               call do_val(i, 'center_he4', s% center_he4)
-               call do_val(i, 'center_c12', s% center_c12)
-               call do_val(i, 'center_n14', s% center_n14)
-               call do_val(i, 'center_o16', s% center_o16)
-               call do_val(i, 'center_ne20', s% center_ne20)
-               call do_val(i, 'star_mass', s% star_mass)
-               call do_val(i, 'star_mdot', s% star_mdot)
-               call do_val(i, 'star_mass_h1', s% star_mass_h1)
-               call do_val(i, 'star_mass_he3', s% star_mass_he3)
-               call do_val(i, 'star_mass_he4', s% star_mass_he4)
-               call do_val(i, 'star_mass_c12', s% star_mass_c12)
-               call do_val(i, 'star_mass_n14', s% star_mass_n14)
-               call do_val(i, 'star_mass_o16', s% star_mass_o16)
-               call do_val(i, 'star_mass_ne20', s% star_mass_ne20)
-               call do_val(i, 'he_core_mass', s% he_core_mass)
-               call do_val(i, 'co_core_mass', s% co_core_mass)
-               call do_val(i, 'fe_core_mass', s% fe_core_mass)
-               call do_val(i, 'neutron_rich_core_mass', s% neutron_rich_core_mass)
-               call do_val(i, 'dynamic_time', s% dynamic_timescale)
-               call do_val(i, 'kh_timescale', s% kh_timescale)
-               call do_val(i, 'nuc_timescale', s% nuc_timescale)
-
-               call do_val(i, 'power_nuc_burn', s% power_nuc_burn)
-               call do_val(i, 'power_h_burn', s% power_h_burn)
-               call do_val(i, 'power_he_burn', s% power_he_burn)
-               call do_val(i, 'power_neu', s% power_neutrinos)
-
-               call do_val(i, 'burn_min1', s% burn_min1)
-               call do_val(i, 'burn_min2', s% burn_min2)
-
-               call do_val(i, 'time_seconds', s% time)
-
-               call do_string(i, 'version_number', version_number)
-
-               if (s% profile_header_include_sys_details) then  ! make this optional
-                  call do_string(i, 'compiler', compiler_name)
-                  call do_string(i, 'build', compiler_version_name)
-                  call do_string(i, 'MESA_SDK_version', mesasdk_version_name)
-                  call do_string(i, 'math_backend', math_backend)
-                  call do_string(i, 'date', date)
-               end if
-
-               call do_val(i, 'msun', msun)
-               call do_val(i, 'rsun', rsun)
-               call do_val(i, 'lsun', lsun)
-
-               do j=1,num_extra_header_items
-                 call do_val(i, extra_header_item_names(j), extra_header_item_vals(j))
+            if (write_ascii) then
+               do i=1, 3
+                  call write_header(i)
+                  write(io, *)
                end do
-
                write(io, *)
-
-            end do
-
-            write(io, *)
-
-            if (num_extra_header_items > 0) &
-               deallocate(extra_header_item_names, extra_header_item_vals)
+            end if
 
          end if
 
@@ -610,7 +552,11 @@
                else
                   n = nz
                end if
-               if (write_flag .and. len_trim(s% profile_data_header_suffix) > 0) then
+               if (write_hdf5) then
+                  allocate(h5_vals(numcols+num_extra_cols,n), stat=ierr)
+                  if (ierr /= 0) return
+               end if
+               if (write_ascii .and. len_trim(s% profile_data_header_suffix) > 0) then
                   close(io)
                   open(newunit=io, file=trim(fname), &
                      action='write', status='replace', iostat=ierr)
@@ -624,6 +570,7 @@
             end if
 
             do k=1, n
+               row = k
                col = 0
                if (n > 1 .and. n < nz) then
                   kk = floor(1.5d0 + dble(nz-1)*dble(k-1)/dble(n-1))
@@ -654,7 +601,7 @@
                   col = col+1
                   call do_extra_col(i, j, kk)
                end do
-               if (write_flag) write(io, *)
+               if (write_ascii) write(io, *)
             end do
 
          end do
@@ -664,7 +611,21 @@
 
          if (write_flag) then
 
-            close(io)
+            if (write_hdf5) then
+               call h5% create(fname1)
+               call write_header(3)
+               call h5% write_columns(h5_names, h5_is_int)
+               call h5% write_table(h5_vals)
+               call h5% close(ierr)
+               if (ierr /= 0) write(*,*) 'failed to write ' // trim(fname1)
+            else
+               close(io)
+            end if
+
+            if (num_extra_header_items > 0) &
+               deallocate(extra_header_item_names, extra_header_item_vals)
+
+            if (write_hdf5 .and. ierr /= 0) return
 
             s% most_recent_profile_filename = trim(fname1)
 
@@ -721,11 +682,94 @@
          contains
 
 
+         subroutine write_header(pass)
+            integer, intent(in) :: pass
+            integer :: j
+            col = 0
+            call do_integer(pass, 'model_number', s% model_number)
+            call do_integer(pass, 'num_zones', s% nz)
+            call do_val(pass, 'initial_mass', s% initial_mass)
+            call do_val(pass, 'initial_z', s% initial_z)
+            call do_val(pass, 'star_age', s% star_age)
+            call do_val(pass, 'time_step', s% time_step)
+
+            if (s% M_center /= 0d0) &
+               call do_val(pass, 'M_center', s% M_center)
+            if (s% v_center /= 0d0) &
+               call do_val(pass, 'v_center', s% v_center)
+            if (s% R_center /= 0d0) &
+               call do_val(pass, 'R_center', s% R_center)
+            if (s% L_center /= 0d0) &
+               call do_val(pass, 'L_center', s% L_center)
+
+            call do_val(pass, 'Teff', s% Teff)
+            call do_val(pass, 'photosphere_L', s% photosphere_L)
+            call do_val(pass, 'photosphere_r', s% photosphere_r)
+
+            call do_val(pass, 'center_eta', s% center_degeneracy)
+            call do_val(pass, 'center_h1', s% center_h1)
+            call do_val(pass, 'center_he3', s% center_he3)
+            call do_val(pass, 'center_he4', s% center_he4)
+            call do_val(pass, 'center_c12', s% center_c12)
+            call do_val(pass, 'center_n14', s% center_n14)
+            call do_val(pass, 'center_o16', s% center_o16)
+            call do_val(pass, 'center_ne20', s% center_ne20)
+            call do_val(pass, 'star_mass', s% star_mass)
+            call do_val(pass, 'star_mdot', s% star_mdot)
+            call do_val(pass, 'star_mass_h1', s% star_mass_h1)
+            call do_val(pass, 'star_mass_he3', s% star_mass_he3)
+            call do_val(pass, 'star_mass_he4', s% star_mass_he4)
+            call do_val(pass, 'star_mass_c12', s% star_mass_c12)
+            call do_val(pass, 'star_mass_n14', s% star_mass_n14)
+            call do_val(pass, 'star_mass_o16', s% star_mass_o16)
+            call do_val(pass, 'star_mass_ne20', s% star_mass_ne20)
+            call do_val(pass, 'he_core_mass', s% he_core_mass)
+            call do_val(pass, 'co_core_mass', s% co_core_mass)
+            call do_val(pass, 'fe_core_mass', s% fe_core_mass)
+            call do_val(pass, 'neutron_rich_core_mass', s% neutron_rich_core_mass)
+            call do_val(pass, 'dynamic_time', s% dynamic_timescale)
+            call do_val(pass, 'kh_timescale', s% kh_timescale)
+            call do_val(pass, 'nuc_timescale', s% nuc_timescale)
+
+            call do_val(pass, 'power_nuc_burn', s% power_nuc_burn)
+            call do_val(pass, 'power_h_burn', s% power_h_burn)
+            call do_val(pass, 'power_he_burn', s% power_he_burn)
+            call do_val(pass, 'power_neu', s% power_neutrinos)
+
+            call do_val(pass, 'burn_min1', s% burn_min1)
+            call do_val(pass, 'burn_min2', s% burn_min2)
+
+            call do_val(pass, 'time_seconds', s% time)
+
+            call do_string(pass, 'version_number', version_number)
+
+            if (s% profile_header_include_sys_details) then  ! make this optional
+               call do_string(pass, 'compiler', compiler_name)
+               call do_string(pass, 'build', compiler_version_name)
+               call do_string(pass, 'MESA_SDK_version', mesasdk_version_name)
+               call do_string(pass, 'math_backend', math_backend)
+               call do_string(pass, 'date', date)
+            end if
+
+            call do_val(pass, 'msun', msun)
+            call do_val(pass, 'rsun', rsun)
+            call do_val(pass, 'lsun', lsun)
+
+            do j=1,num_extra_header_items
+              call do_val(pass, extra_header_item_names(j), extra_header_item_vals(j))
+            end do
+         end subroutine write_header
+
+
            subroutine do_string(pass, col_name, val)
              integer, intent(in) :: pass
              character (len=*), intent(in) :: col_name, val
              character(len=strlen) :: my_val
              col = col+1
+             if (write_hdf5) then
+                call h5% write_attr(col_name, val)
+                return
+             end if
              my_val = '"'//trim(val)//'"'
              if (pass == 1) then
                 write(io, fmt=int_fmt, advance='no') col
@@ -742,6 +786,10 @@
             character (len=*), intent(in) :: col_name
             integer, intent(in) :: val
             col = col+1
+            if (write_hdf5) then
+               call h5% write_attr(col_name, val)
+               return
+            end if
             if (pass == 1) then
                write(io, fmt=int_fmt, advance='no') col
             else if (pass == 2) then
@@ -770,7 +818,11 @@
                   if (s% stop_for_bad_nums) call mesa_error(__FILE__,__LINE__,'profile do_val')
                   v = 0
                end if
-               write(io, fmt=dbl_fmt, advance='no') v
+               if (write_hdf5) then
+                  call h5% write_attr(col_name, v)
+               else
+                  write(io, fmt=dbl_fmt, advance='no') v
+               end if
             end if
          end subroutine do_val
 
@@ -779,16 +831,21 @@
             use rates_def
             integer, intent(in) :: pass, j, k
             if (pass == 1) then
-               if (write_flag) write(io, fmt=int_fmt, advance='no') col
+               if (write_ascii) write(io, fmt=int_fmt, advance='no') col
             else if (pass == 2) then
-               if (write_flag) then
+               if (write_ascii) then
                   write(io, fmt=txt_fmt, advance='no') trim(extra_col_names(j))
+               else if (write_hdf5) then
+                  h5_names(col) = trim(extra_col_names(j))
                else
                   names(col) = trim(extra_col_names(j))
                end if
             else if (pass == 3) then
-               if (write_flag) then
+               if (write_ascii) then
                   write(io, fmt=dbl_fmt, advance='no') extra_col_vals(k,j)
+               else if (write_hdf5) then
+                  h5_vals(col,row) = extra_col_vals(k,j)
+                  h5_is_int(col) = .false.
                else
                   vals(k,col) = extra_col_vals(k,j)
                   is_int(col) = .false.
@@ -810,7 +867,7 @@
             c = s% profile_column_spec(j) + jj
             val = 0; int_val = 0
             if (pass == 1) then
-               if (write_flag) write(io, fmt=int_fmt, advance='no') col
+               if (write_ascii) write(io, fmt=int_fmt, advance='no') col
             else if (pass == 2) then
                if (c > extra_offset) then
                   i = c - extra_offset
@@ -876,20 +933,30 @@
                else
                   col_name = trim(profile_column_name(c))
                end if
-               if (write_flag) then
+               if (write_ascii) then
                   write(io, fmt=txt_fmt, advance='no') trim(col_name)
+               else if (write_hdf5) then
+                  h5_names(col) = trim(col_name)
                else
                   names(col) = trim(col_name)
                end if
             else if (pass == 3) then
                call getval_for_profile(s, c, k, val, int_flag, int_val)
-               if (write_flag) then
+               if (write_ascii) then
                   if (int_flag) then
                      write(io, fmt=int_fmt, advance='no') int_val
                   else
                      if (is_bad(val)) val = 1d99
                      write(io, fmt=dbl_fmt, advance='no') val
                   end if
+               else if (write_hdf5) then
+                  if (int_flag) then
+                     val = dble(int_val)
+                  else if (is_bad(val)) then
+                     val = 1d99
+                  end if
+                  h5_vals(col,row) = val
+                  h5_is_int(col) = int_flag
                else
                   if (int_flag) then
                      vals(k,col) = dble(int_val)
@@ -912,7 +979,7 @@
             include 'formats'
             log_abundance = (s% profile_column_spec(j) == add_log_abundances)
             if (pass == 1) then
-               if (write_flag) write(io, fmt=int_fmt, advance='no') col
+               if (write_ascii) write(io, fmt=int_fmt, advance='no') col
             else if (pass == 2) then
                if (log_abundance) then
                   col_name = 'log_'
@@ -920,16 +987,21 @@
                   col_name = ''
                end if
                col_name = trim(col_name) // trim(chem_isos% name(s% chem_id(jj)))
-               if (write_flag) then
+               if (write_ascii) then
                   write(io, fmt=txt_fmt, advance='no') trim(col_name)
+               else if (write_hdf5) then
+                  h5_names(col) = trim(col_name)
                else
                   names(col) = trim(col_name)
                end if
             else if (pass == 3) then
                val = s% xa(jj,k)
                if (log_abundance) val = safe_log10(val)
-               if (write_flag) then
+               if (write_ascii) then
                   write(io, fmt=dbl_fmt, advance='no') val
+               else if (write_hdf5) then
+                  h5_vals(col,row) = val
+                  h5_is_int(col) = .false.
                else
                   vals(k,col) = val
                   is_int(col) = .false.
@@ -943,6 +1015,7 @@
 
       subroutine do_save_profiles( &
             s, ierr)
+         use log_hdf5, only: log_file_name
          type (star_info), pointer :: s
          integer, intent(out) :: ierr
 
@@ -1002,6 +1075,7 @@
          if (ierr /= 0) then
             call dealloc; return
          end if
+         s% model_profile_filename = log_file_name(s, s% model_profile_filename)
 
          call write_profiles_list( &
             fname, num_models, model_numbers, model_priorities, model_logs, ierr)
