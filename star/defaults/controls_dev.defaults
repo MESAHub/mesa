@@ -85,7 +85,7 @@
       !
       ! ::
 
-      hydro_matrix_solver = 'bcyclic'
+      hydro_matrix_solver = 'spike'
 
       ! ``check_hydro_matrix_residual`` reports the largest relative backward
       ! error of the linear solve. For each equation it divides ``|b - J*dx|``

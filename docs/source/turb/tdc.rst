@@ -168,9 +168,8 @@ the net outward luminosity, so :math:`\nabla_T>\nabla_{\rm rad}`.
 The final speed and the mean speed
 ----------------------------------
 
-By default, TDC uses :math:`w_{\rm flux}=w(\Delta t)`. Setting
-:ref:`reference/controls:TDC_use_time_averaged_convective_flux` to
-``.true.`` uses the mean speed for both growth and decay. If the flow
+By default, TDC uses the mean speed :math:`w_{\rm flux}=\overline w`
+for heat transport during both growth and decay. If the flow
 stops during the step, the integral ends at :math:`t_{\rm ext}` but
 the denominator remains the full timestep,
 

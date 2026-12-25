@@ -2332,7 +2332,7 @@
 
       ! ::
 
-     TDC_use_time_averaged_convective_flux = .false.
+     TDC_use_time_averaged_convective_flux = .true.
 
 
       ! include_mlt_corr_to_TDC
@@ -7749,12 +7749,12 @@
       ! ~~~~~~~~~~~~~~~~~~~~~~
 
       ! The star solver uses the partial derivatives of lnPgas and lnE
-      ! with respect to composition.  When the EOS fails to provide
-      ! these, replace them with a finite-difference approximation.
+      ! with respect to composition.  If true, use finite differences
+      ! to approximate derivatives that the EOS does not provide.
 
       ! ::
 
-    fix_d_eos_dxa_partials = .true.
+    fix_d_eos_dxa_partials = .false.
 
 ! opacity controls
 ! ================
