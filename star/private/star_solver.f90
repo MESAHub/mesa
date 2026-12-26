@@ -916,7 +916,8 @@
 
          subroutine correct_TDC_L_and_composition(dL_extra, dL_dY)
             real(dp), intent(in) :: dL_extra(nz), dL_dY(nz)
-            real(dp), allocatable :: lower(:,:,:), diag(:,:,:), upper(:,:,:), d(:,:), z(:,:)
+            real(dp), pointer :: lower(:,:,:), diag(:,:,:), upper(:,:,:)
+            real(dp), allocatable :: d(:,:), z(:,:)
             integer :: k, i, j, iL, iT, n, row, info
             integer :: cols(s% species+2), rows(s% species+1)
             logical :: used_spike
@@ -927,7 +928,11 @@
             n = s% species + 2
             cols = [iL, iT, (i, i=j,nvar)]
             rows = [s% i_dlnE_dt, (i, i=j,nvar)]
-            allocate(lower(n,n,nz),diag(n,n,nz),upper(n,n,nz),d(n,nz),z(n,nz),stat=info)
+            ! The Newton solve has finished. Reuse its factor storage for L, lnT and X.
+            lower(1:n,1:n,1:nz) => lblkF1(1:n*n*nz)
+            diag(1:n,1:n,1:nz) => dblkF1(1:n*n*nz)
+            upper(1:n,1:n,1:nz) => ublkF1(1:n*n*nz)
+            allocate(d(n,nz),z(n,nz),stat=info)
             if (info /= 0) return
 
             ! An extra outward luminosity dL(k) cools cell k and heats cell k-1.
