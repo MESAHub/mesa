@@ -23,6 +23,7 @@ module turb
    use utils_lib
    use auto_diff
    use tdc_support, only: tdc_info
+   use mlt, only: calc_MLT_Gamma
 
    implicit none
 
@@ -152,7 +153,7 @@ module turb
       type(auto_diff_real_star_order1),intent(out) :: conv_vel, Y_face, gradT, D
       integer, intent(out) :: tdc_num_iters, mixing_type, ierr
       type(tdc_info) :: info
-      type(auto_diff_real_star_order1) :: L, L0, Gamma, vc_eff
+      type(auto_diff_real_star_order1) :: L, L0, Gamma, Q, A, Bcubed, vc_eff
       real(dp), parameter :: alpha_c = (1d0/2d0)*sqrt_2_div_3
       real(dp), parameter :: lower_bound_Z = -1d2
       real(dp), parameter :: upper_bound_Z = 1d2
@@ -163,20 +164,11 @@ module turb
       !grav = cgrav * m / pow2(r)
       L = 64d0 * pi * boltz_sigma * pow4(T) * grav * pow2(r) * gradr / (3d0 * P * opacity)
       if (include_mlt_corr_to_TDC) then
-         call set_MLT('Cox', mixing_length_alpha, 0d0, 0d0, &
-                        chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, &
-                        gradr, grada, gradL, &
-                        Gamma, gradT, Y_face, conv_vel, D, mixing_type,1d99, ierr)
+         call calc_MLT_Gamma('Cox', mixing_length_alpha, 0d0, 0d0, chiT, chiRho, Cp, grav, Lambda, &
+                             rho, P, T, opacity, gradr, gradL, Gamma, Q, A, Bcubed)
       else
          Gamma = 0d0
-         gradT = gradr
-         Y_face = gradT - gradL
-         conv_vel = 0d0
-         D = 0d0
-         mixing_type = no_mixing
-         ierr = 0
       end if
-
 
       ! Pack TDC info
       info%report = report
@@ -345,14 +337,13 @@ module turb
       type(auto_diff_real_star_order1), intent(out) :: &
          luminosity_resid, velocity_rhs, velocity_inertia, L_rad, L_conv
       integer, intent(out) :: ierr
-      integer :: mixing_type
       real(dp), parameter :: alpha_c = 0.5d0*sqrt_2_div_3
       real(dp), parameter :: x_ALFAS = 0.5d0*sqrt_2_div_3
       real(dp), parameter :: x_CEDE = (8d0/3d0)*sqrt_2_div_3
       real(dp), parameter :: x_ALFAP = 2d0/3d0
       real(dp), parameter :: x_GAMMAR = 2d0*sqrt(3d0)
-      type(auto_diff_real_star_order1) :: L0, Gamma, gradT_mlt, &
-         Y_mlt, conv_vel_mlt, D_mlt, gradr, Y, Y_env, h, scale, X, FL, &
+      type(auto_diff_real_star_order1) :: L0, Gamma, Q, A_mlt, Bcubed, &
+         gradr, Y, Y_env, h, scale, X, FL, &
          S0, D0, gammar_div_alfa, DR0, xi0, xi1, xi2
 
       ierr = 0
@@ -370,16 +361,11 @@ module turb
          return
       end if
 
-      gradr = L_total/L0
-
-      call set_MLT('Cox', mixing_length_alpha, 0d0, 0d0, &
-         chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, &
-         gradr, grada, gradL, &
-         Gamma, gradT_mlt, Y_mlt, conv_vel_mlt, D_mlt, mixing_type, 1d99, ierr)
-      if (ierr /= 0) return
-
       Y = gradT_actual - gradL
       if (Y > 0d0 .and. include_mlt_corr_to_TDC) then
+         gradr = L_total/L0
+         call calc_MLT_Gamma('Cox', mixing_length_alpha, 0d0, 0d0, chiT, chiRho, Cp, grav, Lambda, &
+                             rho, P, T, opacity, gradr, gradL, Gamma, Q, A_mlt, Bcubed)
          Y_env = Y*Gamma/(1d0 + Gamma)
       else
          Y_env = Y
@@ -516,7 +502,6 @@ module turb
                      chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, &
                      gradr, grada, gradL, &
                      Gamma, gradT, Y_face, conv_vel, D, mixing_type, max_conv_vel, ierr)
-      use mlt
       type(auto_diff_real_star_order1), intent(in) :: &
          mixing_length_alpha, chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, gradr, grada, gradL
       character(len=*), intent(in) :: MLT_option
@@ -525,10 +510,50 @@ module turb
       type(auto_diff_real_star_order1), intent(out) :: Gamma, gradT, Y_face, conv_vel, D
       integer, intent(out) :: mixing_type, ierr
 
-      call calc_MLT(MLT_option, mixing_length_alpha, Henyey_MLT_nu_param, Henyey_MLT_y_param, &
-                     chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, &
-                     gradr, grada, gradL, &
-                     Gamma, gradT, Y_face, conv_vel, D, mixing_type, max_conv_vel, ierr)
+      type(auto_diff_real_star_order1) :: Q, A, Bcubed, Zeta
+
+      ierr = 0
+      mixing_type = no_mixing
+      call calc_MLT_Gamma(MLT_option, mixing_length_alpha, Henyey_MLT_nu_param, Henyey_MLT_y_param, &
+                          chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, gradr, gradL, Gamma, Q, A, Bcubed)
+
+      if (Gamma <= 0d0) then
+         conv_vel = 0d0
+         D = 0d0
+         gradT = gradr
+         Y_face = gradT - gradL
+         return
+      end if
+
+      ! average convection velocity   C&G 14.86b
+      conv_vel = mixing_length_alpha*sqrt(Q*P/(8d0*rho))*Gamma / A
+
+      ! convective velocity limiter
+      if (conv_vel%val > max_conv_vel) conv_vel%val = max_conv_vel
+
+      D = conv_vel*Lambda/3d0     ! diffusion coefficient [cm^2/sec]
+
+      !Zeta = pow3(Gamma)/Bcubed  ! C&G 14.80
+      Zeta = exp(3d0*log(Gamma) - log(Bcubed))  ! write it this way to avoid overflow problems
+
+      ! Zeta must be >= 0 and <= 1.
+      ! By construction (above) it cannot be less than zero,
+      ! so we just check that it is a valid number and is not greater
+      ! than one.
+      if (is_bad(Zeta%val)) then
+         ierr = -1
+         return
+      end if
+      if (Zeta > 1d0) then
+         Zeta = 1d0
+      end if
+
+      gradT = (1d0 - Zeta)*gradr + Zeta*gradL  ! C&G 14.79
+      Y_face = gradT - gradL
+
+      if (Y_face > 0d0) then
+         mixing_type = convective_mixing
+      end if
 
    end subroutine set_MLT
 

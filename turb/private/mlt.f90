@@ -22,11 +22,12 @@ module MLT
 implicit none
 
 private
-public :: calc_MLT
+public :: calc_MLT_Gamma
 
 contains
 
-   !> Calculates the outputs of convective mixing length theory.
+   !> Compute the convective efficiency for MLT and TDC.
+   !! Only MLT needs Q, A and Bcubed to compute the velocity and temperature gradient.
    !!
    !! @param MLT_option A string specifying which MLT option to use. Currently supported are Cox, Henyey, ML1, ML2, Mihalas. Note that 'TDC' is also a valid input and will return the Cox result. This is for use when falling back from TDC -> MLT, as Cox is the most-similar prescription to TDC.
    !! @param mixing_length_alpha The mixing length parameter.
@@ -41,35 +42,31 @@ contains
    !! @param T temperature (K).
    !! @param opacity opacity (cm^2/g)
    !! @param gradr The radiative temperature gradient dlnT/dlnP_{rad}
-   !! @param grada The adiabatic temperature gradient dlnT/dlnP|s
    !! @param gradL The Ledoux temperature gradient dlnT/dlnP
    !! @param Gamma The convective efficiency parameter (output).
-   !! @param gradT The temperature gradient dlnT/dlnP (output).
-   !! @param Y_face The superadiabaticity (dlnT/dlnP - grada, output).
-   !! @param conv_vel The convection speed (cm/s).
-   !! @param D The chemical diffusion coefficient (cm^2/s).
-   !! @param mixing_type Set to convective if convection operates (output).
-   !! @param ierr Tracks errors (output).
-   subroutine calc_MLT(MLT_option, mixing_length_alpha, Henyey_MLT_nu_param, &
-                     Henyey_MLT_y_param, chiT, chiRho, Cp, grav, Lambda, rho, &
-                     P, T, opacity, gradr, grada, gradL, Gamma, gradT, Y_face, &
-                     conv_vel, D, mixing_type, max_conv_vel, ierr)
-      use const_def, only: dp, clight, convective_mixing, crad, two_13, four_13, one_third
+   !! @param Q Thermodynamic derivative chiT/chiRho in a convection zone.
+   !! @param A Ratio of convective to radiative conductivity.
+   !! @param Bcubed Driving term in the cubic for Gamma (C&G 14.81).
+   subroutine calc_MLT_Gamma(MLT_option, mixing_length_alpha, Henyey_MLT_nu_param, &
+                             Henyey_MLT_y_param, chiT, chiRho, Cp, grav, Lambda, rho, &
+                             P, T, opacity, gradr, gradL, Gamma, Q, A, Bcubed)
+      use const_def, only: dp, clight, crad, two_13, four_13, one_third
+      use math_lib, only: pow, pow2, pow3, powm1
       use num_lib
       use utils_lib
       use auto_diff
       type(auto_diff_real_star_order1), intent(in) :: &
-         mixing_length_alpha, chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, gradr, grada, gradL
+         mixing_length_alpha, chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, gradr, gradL
       character(len=*), intent(in) :: MLT_option
-      real(dp), intent(in) :: Henyey_MLT_nu_param, Henyey_MLT_y_param, max_conv_vel
-      type(auto_diff_real_star_order1), intent(out) :: Gamma, gradT, Y_face, conv_vel, D
-      integer, intent(out) :: mixing_type, ierr
+      real(dp), intent(in) :: Henyey_MLT_nu_param, Henyey_MLT_y_param
+      type(auto_diff_real_star_order1), intent(out) :: Gamma, Q, A, Bcubed
 
-      real(dp) :: ff1, ff2, ff3, ff4
+      integer :: i
+      real(dp) :: ff1, ff2, ff3, ff4, f, f0, f1, f2, residual, dlnGamma
       type(auto_diff_real_star_order1) :: &
-         Q, omega, a0, ff4_omega2_plus_1, A_1, A_2, &
-         A_numerator, A_denom, A, Bcubed, delta, Zeta, &
-         f, f0, f1, f2, radiative_conductivity, convective_conductivity, csound
+         omega, a0, ff4_omega2_plus_1, A_1, A_2, &
+         A_numerator, A_denom, delta, &
+         radiative_conductivity, convective_conductivity
       include 'formats'
       if (gradr > gradL) then
          ! Convection zone
@@ -126,59 +123,45 @@ contains
          ! a0*Gamma^3 + Gamma^2 + Gamma - a0*Bcubed == 0   C&G 14.82,
          ! leave it to Mathematica to find an expression for the root we want
          delta = a0*Bcubed
-         f = -2d0 + 9d0*a0 + 27d0*a0*a0*delta
-         if (f > 1d100) then
-            f0 = f
-         else
-            f0 = pow2(f) + 4d0*(-1d0 + 3d0*a0)*(-1d0 + 3d0*a0)*(-1d0 + 3d0*a0)
-            if (f0 <= 0d0) then
-               f0 = f
-            else
-               f0 = sqrt(f0)
+         Gamma%val = 0d0
+         if (delta%val <= 1d100) then
+            f = -2d0 + 9d0*a0%val + 27d0*a0%val*a0%val*delta%val
+            f0 = pow2(f) + 4d0*(-1d0 + 3d0*a0%val)*(-1d0 + 3d0*a0%val)*(-1d0 + 3d0*a0%val)
+            if (f0 > 0d0) then
+               f1 = f + sqrt(f0)
+               if (f1 > 0d0) then
+                  f1 = pow(f1,one_third)
+                  ! Match the reciprocal multiplications in auto_diff.
+                  f2 = 2d0*two_13*(1d0 - 3d0*a0%val)*powm1(f1)
+                  Gamma%val = (four_13*f1 + f2 - 2d0)*powm1(6d0*a0%val)
+               end if
             end if
          end if
-         f1 = -2d0 + 9d0*a0 + 27d0*a0*a0*delta + f0
-         if (f1 <= 0d0) return
-         f1 = pow(f1,one_third)
-         f2 = 2d0*two_13*(1d0 - 3d0*a0) / f1
-         Gamma = (four_13*f1 + f2 - 2d0) / (6d0*a0)
 
-         if (Gamma <= 0d0) return
+         ! The analytic root can lose precision by cancellation, or require a
+         ! complex square root. There is just one positive root. Each term
+         ! on the left of C&G 14.82 gives an upper bound for it.
+         associate (g => Gamma%val, a => a0%val, d => delta%val)
+            residual = g*(1d0 + g*(1d0 + a*g)) - d
+            if (d > 0d0 .and. (g <= 0d0 .or. abs(residual) > 64d0*epsilon(1d0)*d)) then
+               g = min(d, sqrt(d), pow(Bcubed%val,one_third))
+               ! Newton converges from above. Divide the residual by Gamma to avoid overflow.
+               do i = 1, 10
+                  dlnGamma = (1d0 + g*(1d0 + a*g) - d/g)/(1d0 + g*(2d0 + 3d0*a*g))
+                  if (abs(dlnGamma) <= epsilon(1d0)) exit
+                  g = g - g*dlnGamma
+               end do
+            end if
 
-         ! average convection velocity   C&G 14.86b
-         conv_vel = mixing_length_alpha*sqrt(Q*P/(8d0*rho))*Gamma / A
-
-         ! convective velocity limiter
-         if (conv_vel%val > max_conv_vel) conv_vel%val = max_conv_vel
-
-         D = conv_vel*Lambda/3d0     ! diffusion coefficient [cm^2/sec]
-
-         !Zeta = pow3(Gamma)/Bcubed  ! C&G 14.80
-         Zeta = exp(3d0*log(Gamma) - log(Bcubed))  ! write it this way to avoid overflow problems
+            ! Differentiate the cubic at the root. The optical depth can change a0.
+            Gamma%d1Array = (delta%d1Array - pow3(g)*a0%d1Array)/ &
+               (1d0 + 2d0*g + 3d0*a*pow2(g))
+         end associate
       else
-         ! Radiative zone, because this means that gradr < gradL
+         ! Radiative zone, because this means that gradr <= gradL
          Gamma = -1d99
-         Zeta = 0d0
-         conv_vel = 0d0
-         D = 0d0
       end if
 
-      ! Zeta must be >= 0 and <= 1.
-      ! By construction (above) it cannot be less than zero,
-      ! so we just check that it is a valid number and is not greater
-      ! than one.
-      if (is_bad(Zeta%val)) return
-      if (Zeta > 1d0) then
-         Zeta = 1d0
-      end if
-
-      gradT = (1d0 - Zeta)*gradr + Zeta*gradL  ! C&G 14.79
-      Y_face = gradT - gradL
-
-      if (Y_face > 0d0) then
-         mixing_type = convective_mixing
-      end if
-
-   end subroutine calc_MLT
+   end subroutine calc_MLT_Gamma
 
 end module MLT
