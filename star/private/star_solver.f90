@@ -986,18 +986,63 @@
             integer, allocatable :: piv(:)
             real(dp), allocatable :: band(:,:), z(:,:)
             real(dp) :: jac(s% species,s% species), xa(s% species), f_min
-            logical :: updated(nz)
+            logical :: updated(nz), solved
+            ! Use the same equation scaling as the band solve for the abundance correction.
+            logical, parameter :: equilibrate_abundances = .false.
 
             j = s% nvar_hydro + 1
             ns = s% species
             diag = 2*ns + 1
-            allocate(z(ns,nz),piv(ns*nz))
+            allocate(z(ns,nz))
             ! At fixed structure, restore the abundance residual predicted by
             ! the stellar Jacobian. The same matrix includes burning and mixing.
             z = R0 + coeff*dR - equ(j:,1:nz)
             updated = .false.
             changed = .false.
 
+            ! If mixing connects all cells, there is only one region to solve.
+            ! Partition its matrix instead of distributing regions among threads.
+            solved = .false.
+            if (nz > 1 .and. all(s% d_dxdt_mix_dxp1(1:nz-1) /= 0d0)) then
+               if (all(z == 0d0)) return
+               block
+                  real(dp), pointer :: lower(:,:,:), center(:,:,:), upper(:,:,:)
+                  real(dp), allocatable :: z_xa(:,:)
+                  logical :: used_spike
+
+                  ! Reuse the Newton factor storage for the abundance blocks.
+                  lower(1:ns,1:ns,1:nz) => lblkF1(1:ns*ns*nz)
+                  center(1:ns,1:ns,1:nz) => dblkF1(1:ns*ns*nz)
+                  upper(1:ns,1:ns,1:nz) => ublkF1(1:ns*ns*nz)
+                  allocate(z_xa(ns,nz),stat=info)
+                  if (info == 0) then
+                     !$OMP PARALLEL DO PRIVATE(k,row,i) SCHEDULE(static)
+                     do k = 1, nz
+                        lower(:,:,k) = 0d0
+                        center(:,:,k) = dblk(j:,j:,k)
+                        upper(:,:,k) = 0d0
+
+                        ! Replace the most abundant isotope's row by sum(delta X) = 0.
+                        row = maxloc(s% xa(:,k),dim=1)
+                        center(row,:,k) = s% x_scale(j:,k)
+                        z(row,k) = 0d0
+                        do i = 1, ns
+                           if (i == row) cycle
+                           if (k > 1) lower(i,i,k) = lblk(j+i-1,j+i-1,k)
+                           if (k < nz) upper(i,i,k) = ublk(j+i-1,j+i-1,k)
+                        end do
+                     end do
+                     !$OMP END PARALLEL DO
+                     call partitioned_lu_solve(ns,nz,lower,center,upper,z,z_xa,info, &
+                        energy_row=0,used_partitioning=used_spike,equilibrate=equilibrate_abundances)
+                     solved = (info == 0)
+                     if (solved) call move_alloc(z_xa,z)
+                  end if
+               end block
+            end if
+
+            ! Keep the band solve for separate regions or a failed partitioned solve.
+            if (.not. solved) allocate(piv(ns*nz))
             ! A face with zero mixing separates two independent abundance solves.
             ! Start each solve at the first cell of its region.
             !$OMP PARALLEL DO PRIVATE(last,k,i,n,col,row,info,band,jac,xa) SCHEDULE(dynamic,1)
@@ -1013,7 +1058,9 @@
                if (all(z(:,first:last) == 0d0)) cycle regions
 
                n = ns*(last-first+1)
-               if (first == last) then
+               if (solved) then
+                  info = 0
+               else if (first == last) then
                   jac = dblk(j:,j:,first)
                   i = maxloc(s% xa(:,first),dim=1)
                   jac(i,:) = s% x_scale(j:,first)

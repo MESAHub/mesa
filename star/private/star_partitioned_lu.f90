@@ -40,7 +40,8 @@
 
       contains
 
-      subroutine partitioned_lu_solve(nvar, nz, lower, diag, upper, rhs, x, ierr, energy_row, used_partitioning)
+      subroutine partitioned_lu_solve(nvar, nz, lower, diag, upper, rhs, x, ierr, energy_row, used_partitioning, equilibrate)
+         logical, intent(in), optional :: equilibrate
          integer, intent(in) :: nvar, nz, energy_row
          real(dp), intent(in) :: lower(nvar,nvar,nz), diag(nvar,nvar,nz), upper(nvar,nvar,nz), rhs(nvar,nz)
          real(dp), intent(out) :: x(nvar,nz)
@@ -69,14 +70,15 @@
          threads = 1
          !$ threads = min(parts, omp_get_max_threads(), omp_get_thread_limit())
          if (parts == 1) then
-            call solve_unpartitioned(nvar, nz, lower, diag, upper, rhs, x, left, ierr)
+            call solve_unpartitioned(nvar, nz, lower, diag, upper, rhs, x, left, ierr, equilibrate=equilibrate)
             return
          end if
 
          used_partitioning = .true.
          if (parts > 2) then
             if (int(parts-1,i8)*nvar > huge(0)) return
-            call solve_multiple_partitions(nvar, nz, parts, threads, lower, diag, upper, rhs, x, ierr, energy_row)
+            call solve_multiple_partitions(nvar, nz, parts, threads, lower, diag, upper, rhs, x, ierr, energy_row, &
+               equilibrate=equilibrate)
             return
          end if
 
@@ -85,11 +87,11 @@
          !$omp section
          call prepare_chunk(nvar, separator-1, lower(:,:,:separator-1), diag(:,:,:separator-1), &
             upper(:,:,:separator-1), rhs(:,:separator-1), upper(:,:,separator-1), &
-            .false., left, left_tip, left_status, energy_row)
+            .false., left, left_tip, left_status, energy_row, equilibrate=equilibrate)
          !$omp section
          call prepare_chunk(nvar, nz-separator, lower(:,:,separator+1:), diag(:,:,separator+1:), &
             upper(:,:,separator+1:), rhs(:,separator+1:), lower(:,:,separator+1), &
-            .true., right, right_tip, right_status, energy_row)
+            .true., right, right_tip, right_status, energy_row, equilibrate=equilibrate)
          !$omp end parallel sections
          ierr = left_status
          if (ierr == 0) ierr = right_status
@@ -97,7 +99,7 @@
          ! Eliminate both interiors from the separator equation. The right chunk
          ! is reversed internally, so its response rows are reversed here too.
          call separator_row_max(nvar, lower(:,:,separator), diag(:,:,separator), upper(:,:,separator), &
-            rhs(:,separator), row_max, ierr)
+            rhs(:,separator), row_max, ierr, equilibrate=equilibrate)
          if (ierr /= 0) return
          sep_lower = lower(:,:,separator)/spread(row_max, 2, nvar)
          sep_upper = upper(:,:,separator)/spread(row_max, 2, nvar)
@@ -126,7 +128,9 @@
       end subroutine partitioned_lu_solve
 
 
-      subroutine solve_multiple_partitions(nvar, nz, parts, threads, lower, diag, upper, rhs, x, ierr, energy_row)
+      subroutine solve_multiple_partitions(nvar, nz, parts, threads, lower, diag, upper, rhs, x, ierr, energy_row, &
+         equilibrate)
+         logical, intent(in), optional :: equilibrate
          integer, intent(in) :: nvar, nz, parts, threads, energy_row
          real(dp), intent(in) :: lower(nvar,nvar,nz), diag(nvar,nvar,nz), upper(nvar,nvar,nz), rhs(nvar,nz)
          real(dp), intent(out) :: x(nvar,nz)
@@ -166,15 +170,16 @@
             if (part == 1) then
                call prepare_chunk(nvar, last-first+1, lower(:,:,first:last), diag(:,:,first:last), &
                   upper(:,:,first:last), rhs(:,first:last), upper(:,:,last), .false., &
-                  chunks(part), end_tips(:,:,1), status(part), energy_row)
+                  chunks(part), end_tips(:,:,1), status(part), energy_row, equilibrate=equilibrate)
             else if (part == parts) then
                call prepare_chunk(nvar, last-first+1, lower(:,:,first:last), diag(:,:,first:last), &
                   upper(:,:,first:last), rhs(:,first:last), lower(:,:,first), .true., &
-                  chunks(part), end_tips(:,:,2), status(part), energy_row)
+                  chunks(part), end_tips(:,:,2), status(part), energy_row, equilibrate=equilibrate)
             else
                call prepare_middle_chunk(nvar, last-first+1, lower(:,:,first:last), diag(:,:,first:last), &
                   upper(:,:,first:last), rhs(:,first:last), lower(:,:,first), upper(:,:,last), &
-                  chunks(part), left_tips(:,:,part-1), right_tips(:,:,part-1), status(part), reversed(part), energy_row)
+                  chunks(part), left_tips(:,:,part-1), right_tips(:,:,part-1), status(part), reversed(part), energy_row, &
+                  equilibrate=equilibrate)
             end if
          end do
          !$omp end parallel do
@@ -195,7 +200,8 @@
          !$omp parallel do num_threads(threads) private(s,row_max,sep_lower,sep_upper)
          do j = 1, parts-1
             s = separators(j)
-            call separator_row_max(nvar, lower(:,:,s), diag(:,:,s), upper(:,:,s), rhs(:,s), row_max, status(j))
+            call separator_row_max(nvar, lower(:,:,s), diag(:,:,s), upper(:,:,s), rhs(:,s), row_max, status(j), &
+               equilibrate=equilibrate)
             if (status(j) /= 0) cycle
             interface_matrix(:,:,j) = 0d0
             interface_matrix(:,nvar+1:2*nvar,j) = diag(:,:,s)/spread(row_max, 2, nvar)
@@ -237,7 +243,8 @@
                type(band_chunk) :: band
                real(dp) :: solution(nvar,parts-1)
                call solve_unpartitioned(nvar, parts-1, interface_matrix(:,:nvar,:), &
-                  interface_matrix(:,nvar+1:2*nvar,:), interface_matrix(:,2*nvar+1:,:), interface_rhs, solution, band, ierr)
+                  interface_matrix(:,nvar+1:2*nvar,:), interface_matrix(:,2*nvar+1:,:), interface_rhs, solution, band, ierr, &
+                  equilibrate=equilibrate)
                if (ierr /= 0) return
                interface_rhs = solution
             end block
@@ -278,7 +285,9 @@
       end subroutine active_coupling_columns
 
 
-      recursive subroutine prepare_chunk(nvar, nz, lower, diag, upper, rhs, coupling, reversed, chunk, tip, ierr, energy_row)
+      recursive subroutine prepare_chunk(nvar, nz, lower, diag, upper, rhs, coupling, reversed, chunk, tip, ierr, energy_row, &
+         equilibrate)
+         logical, intent(in), optional :: equilibrate
          integer, intent(in) :: nvar, nz
          real(dp), intent(in) :: lower(nvar,nvar,nz), diag(nvar,nvar,nz), upper(nvar,nvar,nz), rhs(nvar,nz)
          real(dp), intent(in) :: coupling(nvar,nvar)
@@ -291,7 +300,7 @@
          real(dp) :: row_max(nvar,nz), tail(nvar+1)
 
          call pack_band(nvar, nz, lower, diag, upper, rhs, reversed, .not. reversed, reversed, &
-            row_max, chunk, ierr, energy_row=energy_row)
+            row_max, chunk, ierr, energy_row=energy_row, equilibrate=equilibrate)
          if (ierr /= 0) return
          local_width = chunk% n/nz
          call chunk_zone_positions(nvar, local_width, chunk% aux_slot, reversed, positions)
@@ -318,7 +327,8 @@
          end if
          call dgbtf2(chunk% n, chunk% n, chunk% kl, chunk% ku, chunk% band, chunk% ldab, chunk% pivots, ierr)
          if (ierr /= 0 .and. chunk% aux_slot > 0) then
-            call prepare_chunk(nvar, nz, lower, diag, upper, rhs, coupling, reversed, chunk, tip, ierr)
+            call prepare_chunk(nvar, nz, lower, diag, upper, rhs, coupling, reversed, chunk, tip, ierr, &
+               equilibrate=equilibrate)
             return
          end if
          if (ierr /= 0) return
@@ -343,7 +353,8 @@
 
 
       recursive subroutine prepare_middle_chunk(nvar, nz, lower, diag, upper, rhs, left_coupling, right_coupling, &
-            chunk, left_tip, right_tip, ierr, reversed, energy_row)
+            chunk, left_tip, right_tip, ierr, reversed, energy_row, equilibrate)
+         logical, intent(in), optional :: equilibrate
          integer, intent(in) :: nvar, nz
          logical, intent(inout) :: reversed
          integer, intent(in), optional :: energy_row
@@ -360,7 +371,7 @@
 
          original_reversed = reversed
          call pack_band(nvar, nz, lower, diag, upper, rhs, reversed, .true., .true., row_max, chunk, ierr, &
-            orientation=orientation, energy_row=energy_row)
+            orientation=orientation, energy_row=energy_row, equilibrate=equilibrate)
          if (ierr /= 0) return
          reversed = orientation
          n = chunk% n
@@ -400,7 +411,7 @@
             ! The auxiliary changes pivot order. Retry the physical band before reporting failure.
             reversed = original_reversed
             call prepare_middle_chunk(nvar, nz, lower, diag, upper, rhs, left_coupling, right_coupling, &
-               chunk, left_tip, right_tip, ierr, reversed)
+               chunk, left_tip, right_tip, ierr, reversed, equilibrate=equilibrate)
             return
          end if
          if (ierr /= 0) return
@@ -668,7 +679,8 @@
       end subroutine finish_chunk
 
 
-      subroutine solve_unpartitioned(nvar, nz, lower, diag, upper, rhs, x, chunk, ierr)
+      subroutine solve_unpartitioned(nvar, nz, lower, diag, upper, rhs, x, chunk, ierr, equilibrate)
+         logical, intent(in), optional :: equilibrate
          integer, intent(in) :: nvar, nz
          real(dp), intent(in) :: lower(nvar,nvar,nz), diag(nvar,nvar,nz), upper(nvar,nvar,nz), rhs(nvar,nz)
          real(dp), intent(out) :: x(nvar,nz)
@@ -676,7 +688,8 @@
          integer, intent(out) :: ierr
          real(dp) :: row_max(nvar,nz)
 
-         call pack_band(nvar, nz, lower, diag, upper, rhs, .false., .false., .false., row_max, chunk, ierr)
+         call pack_band(nvar, nz, lower, diag, upper, rhs, .false., .false., .false., row_max, chunk, ierr, &
+            equilibrate=equilibrate)
          if (ierr /= 0) return
          call dgbtf2(chunk% n, chunk% n, chunk% kl, chunk% ku, chunk% band, chunk% ldab, chunk% pivots, ierr)
          if (ierr /= 0) return
@@ -687,7 +700,8 @@
 
 
       subroutine pack_band(nvar, nz, lower, diag, upper, rhs, reversed, has_left, has_right, row_max, chunk, ierr, &
-            orientation, energy_row)
+            orientation, energy_row, equilibrate)
+         logical, intent(in), optional :: equilibrate
          integer, intent(in) :: nvar, nz
          real(dp), intent(in) :: lower(nvar,nvar,nz), diag(nvar,nvar,nz), upper(nvar,nvar,nz)
          real(dp), intent(in) :: rhs(nvar,nz)
@@ -724,7 +738,7 @@
                call scan_block(upper(:,:,k), -nvar, k < nz, kl, ku, row_max(:,k), finite)
             end if
             if (.not. finite) return
-            call guard_row_max(rhs(:,k), row_max(:,k))
+            call guard_row_max(rhs(:,k), row_max(:,k), equilibrate=equilibrate)
          end do
          ! The inserted slot can expand any original off-diagonal offset by at most two.
          chunk% n = nvar*nz
@@ -951,7 +965,8 @@
       end subroutine store_block
 
 
-      subroutine separator_row_max(nvar, lower, diag, upper, rhs, row_max, ierr)
+      subroutine separator_row_max(nvar, lower, diag, upper, rhs, row_max, ierr, equilibrate)
+         logical, intent(in), optional :: equilibrate
          integer, intent(in) :: nvar
          real(dp), intent(in) :: lower(nvar,nvar), diag(nvar,nvar), upper(nvar,nvar), rhs(nvar)
          real(dp), intent(out) :: row_max(nvar)
@@ -962,15 +977,24 @@
          if (.not. all(ieee_is_finite(diag))) return
          if (.not. all(ieee_is_finite(upper))) return
          row_max = max(maxval(abs(lower), dim=2), maxval(abs(diag), dim=2), maxval(abs(upper), dim=2))
-         call guard_row_max(rhs, row_max)
+         call guard_row_max(rhs, row_max, equilibrate=equilibrate)
          ierr = 0
       end subroutine separator_row_max
 
 
-      subroutine guard_row_max(rhs, row_max)
+      subroutine guard_row_max(rhs, row_max, equilibrate)
+         logical, intent(in), optional :: equilibrate
          real(dp), intent(in) :: rhs(:)
          real(dp), intent(inout) :: row_max(:)
          integer :: i
+
+         ! Keep the original units of the abundance equations.
+         if (present(equilibrate)) then
+            if (.not. equilibrate) then
+               row_max = 1d0
+               return
+            end if
+         end if
 
          ! Keep an empty row or an otherwise overflowing RHS in its original units.
          where (row_max < tiny(1d0)) row_max = 1d0
