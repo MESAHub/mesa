@@ -25,6 +25,7 @@
       private
       public :: partitioned_lu_solve
 
+      integer, parameter :: max_partitions = 8
       integer, parameter :: response_panel_width = 64, parallel_separator_min_width = 64
       integer, parameter :: auxiliary_min_width = 64
 
@@ -48,7 +49,7 @@
          real(dp) :: interface_matrix(nvar,nvar), interface_rhs(nvar)
          real(dp) :: sep_lower(nvar,nvar), sep_upper(nvar,nvar), row_max(nvar)
          real(dp) :: left_tip(nvar,nvar+1), right_tip(nvar,nvar+1)
-         integer :: separator, left_status, right_status, pivots(nvar), parts
+         integer :: separator, left_status, right_status, pivots(nvar), parts, threads
 
          used_partitioning = .false.
          ierr = -1
@@ -57,8 +58,10 @@
          if (.not. all(ieee_is_finite(rhs))) return
 
          ! Each partition and each separator needs at least one zone.
-         parts = 1
-         !$ parts = min(omp_get_max_threads(), omp_get_thread_limit(), 1+(nz-1)/2)
+         ! Keep the same separators and elimination order with any thread count.
+         parts = min(max_partitions, 1+(nz-1)/2)
+         threads = 1
+         !$ threads = min(parts, omp_get_max_threads(), omp_get_thread_limit())
          if (parts == 1) then
             call solve_unpartitioned(nvar, nz, lower, diag, upper, rhs, x, left, ierr)
             return
@@ -67,12 +70,12 @@
          used_partitioning = .true.
          if (parts > 2) then
             if (int(parts-1,i8)*nvar > huge(0)) return
-            call solve_multiple_partitions(nvar, nz, parts, lower, diag, upper, rhs, x, ierr, energy_row)
+            call solve_multiple_partitions(nvar, nz, parts, threads, lower, diag, upper, rhs, x, ierr, energy_row)
             return
          end if
 
          separator = 1 + (nz-1)/2
-         !$omp parallel sections num_threads(parts)
+         !$omp parallel sections num_threads(threads)
          !$omp section
          call prepare_chunk(nvar, separator-1, lower(:,:,:separator-1), diag(:,:,:separator-1), &
             upper(:,:,:separator-1), rhs(:,:separator-1), upper(:,:,separator-1), &
@@ -107,7 +110,7 @@
          call dgetrs('N', nvar, 1, interface_matrix, nvar, pivots, interface_rhs, nvar, ierr)
          if (ierr /= 0) return
          x(:,separator) = interface_rhs
-         !$omp parallel sections num_threads(parts)
+         !$omp parallel sections num_threads(threads)
          !$omp section
          call finish_chunk(nvar, separator-1, left, interface_rhs, .false., x(:,:separator-1))
          !$omp section
@@ -117,8 +120,8 @@
       end subroutine partitioned_lu_solve
 
 
-      subroutine solve_multiple_partitions(nvar, nz, parts, lower, diag, upper, rhs, x, ierr, energy_row)
-         integer, intent(in) :: nvar, nz, parts, energy_row
+      subroutine solve_multiple_partitions(nvar, nz, parts, threads, lower, diag, upper, rhs, x, ierr, energy_row)
+         integer, intent(in) :: nvar, nz, parts, threads, energy_row
          real(dp), intent(in) :: lower(nvar,nvar,nz), diag(nvar,nvar,nz), upper(nvar,nvar,nz), rhs(nvar,nz)
          real(dp), intent(out) :: x(nvar,nz)
          integer, intent(out) :: ierr
@@ -134,8 +137,6 @@
          real(dp) :: sep_lower(nvar,nvar,parts-1), sep_upper(nvar,nvar,parts-1)
 
          reversed = .false.
-         ! Preserve the tested 12-partition ordering when the half-bandwidths tie.
-         if (parts == 12) reversed(3:9:2) = .true.
          separators(0) = 0
          separators(parts) = nz+1
          ! Reserve one zone per partition and separator, then divide the rest evenly.
@@ -144,7 +145,7 @@
             separators(j) = 2*j + int(remaining*j/parts)
          end do
 
-         !$omp parallel do num_threads(parts) schedule(static,1) private(first,last)
+         !$omp parallel do num_threads(threads) schedule(static,1) private(first,last)
          do part = 1, parts
             first = separators(part-1)+1
             last = separators(part)-1
@@ -178,7 +179,7 @@
          if (nvar >= parallel_separator_min_width) then
             ! Each worker owns all rows for one separator. Apply its two
             ! chunk contributions in their original order.
-            !$omp parallel do num_threads(parts) private(row,next,s,row_max)
+            !$omp parallel do num_threads(threads) private(row,next,s,row_max)
             do j = 1, parts-1
                row = (j-1)*nvar
                next = row+nvar
@@ -257,7 +258,7 @@
          ! The recursive solve preserves the matrix and RHS if a local pivot
          ! fails, so the dense solve can still pivot across separator blocks.
          if (nvar >= parallel_separator_min_width) then
-            call solve_recursive_interface_parallel(nvar, parts-1, interface_matrix, interface_rhs, ierr, parts)
+            call solve_recursive_interface_parallel(nvar, parts-1, interface_matrix, interface_rhs, ierr, threads)
          else
             call solve_recursive_interface(nvar, parts-1, interface_matrix, interface_rhs, ierr)
          end if
@@ -270,7 +271,7 @@
          do j = 1, parts-1
             x(:,separators(j)) = interface_rhs(:,j)
          end do
-         !$omp parallel do num_threads(parts) schedule(static,1) private(first,last)
+         !$omp parallel do num_threads(threads) schedule(static,1) private(first,last)
          do part = 1, parts
             first = separators(part-1)+1
             last = separators(part)-1
