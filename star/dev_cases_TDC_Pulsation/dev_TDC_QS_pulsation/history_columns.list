@@ -89,7 +89,7 @@
       !r_center
       !r_center_cm
       !r_center_km
-      !L_center
+      L_center
       !log_L_center
       !log_L_center_ergs_s
       !v_center
@@ -494,7 +494,7 @@
       !log_L_ergs_s ! log10 luminosity in cgs units
       radius ! Rsun
       log_R ! log10 radius in Rsun units
-      !radius_cm
+      radius_cm
       !log_R_cm
 
       log_g ! log10 gravity
@@ -503,10 +503,10 @@
       log_L_div_Ledd ! log10(L/Leddington)
       lum_div_Ledd
       !log_surf_optical_depth
-      !surface_optical_depth
+      surface_optical_depth
 
       !log_surf_cell_opacity ! old name was log_surf_opacity
-      !log_surf_cell_P ! old name was log_surf_P
+      log_surf_cell_P ! old name was log_surf_P
       !log_surf_cell_pressure ! old name was log_surf_pressure
       !log_surf_cell_density ! old name was log_surf_density
       !log_surf_cell_temperature ! old name was log_surf_temperature
@@ -755,7 +755,7 @@
 
 !# energy information
 
-      !total_energy ! at end of step
+      total_energy ! at end of step
       log_total_energy ! log(abs(total_energy))
       !total_energy_after_adjust_mass ! after mass adjustments
 
@@ -780,7 +780,7 @@
       !tot_IE
       !log_tot_IE
 
-      !total_radial_kinetic_energy
+      total_radial_kinetic_energy
       log_total_radial_kinetic_energy
       !total_radial_kinetic_energy_after_adjust_mass
 
@@ -802,7 +802,7 @@
       total_entropy
       !total_eps_grav
 
-      !total_energy_sources_and_sinks ! for this step
+      total_energy_sources_and_sinks ! for this step
       !total_nuclear_heating
       !total_non_nuc_neu_cooling
       !total_irradiation_heating
@@ -819,7 +819,7 @@
       !tot_e_err
 
 
-      !error_in_energy_conservation ! for this step
+      error_in_energy_conservation ! for this step
          ! = total_energy - (total_energy_start + total_energy_sources_and_sinks)
       !cumulative_energy_error ! = sum over all steps of abs(error_in_energy_conservation)
       !rel_cumulative_energy_error ! = cumulative_energy_error/total_energy
@@ -831,8 +831,9 @@
 
       !virial_thm_P_avg
       !virial_thm_rel_err
-      !work_inward_at_center
-      !work_outward_at_surface
+      work_inward_at_center
+      work_outward_at_surface
+      comoving_atmosphere_mass
 
 
 !----------------------------------------------------------------------------------------------

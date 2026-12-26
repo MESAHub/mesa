@@ -45,7 +45,7 @@
 !# Structure
    !logM ! log10(m/Msun)
    !log_mass
-   !dm ! cell mass (grams)
+   dm ! cell mass (grams)
    !dm_bar ! boundary mass (grams) average of adjacent dm's
    logdq ! log10(dq)
    !log_dq
@@ -80,7 +80,7 @@
    !dmbar_m_div_r
    !log_dmbar_m_div_r
    !mass_grams ! mass coordinate of outer boundary of cell in grams
-   !mmid ! mass at midpoint of cell (average of mass coords of the cell boundaries)  Msun units.
+   mmid ! mass at midpoint of cell (average of mass coords of the cell boundaries)  Msun units.
 
    !m_grav ! total enclosed gravitational mass. Msun units.
    !m_grav_div_m_baryonic ! mass_gravitational/mass at cell boundary
@@ -182,13 +182,13 @@
    !log_t_thermal
 
    !eos_phase
-   !eos_frac_OPAL_SCVH
-   !eos_frac_HELM
-   !eos_frac_Skye
-   !eos_frac_PC
-   !eos_frac_FreeEOS
-   !eos_frac_CMS
-   !eos_frac_ideal
+   eos_frac_OPAL_SCVH
+   eos_frac_HELM
+   eos_frac_Skye
+   eos_frac_PC
+   eos_frac_FreeEOS
+   eos_frac_CMS
+   eos_frac_ideal
 
    !pgas_div_p
    !prad_div_pgas
@@ -445,9 +445,9 @@
    mlt_Pturb
    !alpha_mlt
 
-   effective_mixing_speed ! effective speed from total D_mix (cm/sec)
+   !effective_mixing_speed ! effective speed from total D_mix (cm/sec)
    !eff_mix_speed ! same as effective_mixing_speed
-   log_effective_mixing_speed ! log10(effective_mixing_speed)
+   !log_effective_mixing_speed ! log10(effective_mixing_speed)
    !log_eff_mix_speed ! same as log_effective_mixing_speed
    conv_vel ! convection velocity (cm/sec)
    log_conv_vel ! log10 convection velocity (cm/sec)
@@ -486,7 +486,7 @@
    !log_gradT_div_gradr ! log10 gradT/gradr at cell boundary
    log_mlt_Gamma ! convective efficiency
    conv_vel_div_csound ! convection velocity divided by sound speed
-   effective_mixing_speed_div_csound ! effective mixing speed divided by sound speed
+   !effective_mixing_speed_div_csound ! effective mixing speed divided by sound speed
    !conv_vel_div_L_vel ! L_vel is velocity needed to carry L by convection; L = 4*pi*r^2*rho*vel**3
    log_mlt_D_mix ! log10 diffusion coefficient for mixing from mlt (cm^2/sec)
 

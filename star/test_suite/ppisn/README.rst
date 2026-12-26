@@ -53,7 +53,7 @@ direct removal is disabled. The relaxation path restores the normal
 atmosphere.
 
 The initial composition has ``initial_Y = 0.99858d0`` and no hydrogen.
-The pulse calculation uses TDC with ``TDC_include_eturb_in_energy_equation = .false.``,
+The pulse calculation uses TDC with ``TDC_include_eturb_in_energy_equation = .true.``,
 ``approx21_cr60_plus_co56.net``, the deBoer
 :math:`{}^{12}\mathrm{C}(\alpha,\gamma){}^{16}\mathrm{O}` rate, and
 ``mass_fraction_limit_for_Skye = 1d-8``. Level 3 gold tolerances relax to

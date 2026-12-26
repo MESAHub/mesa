@@ -93,7 +93,7 @@ use_ledoux_criterion = .true.
 mixing_length_alpha = 2d0
 MLT_option = "TDC"
 include_mlt_corr_to_TDC = .false.
-TDC_include_eturb_in_energy_equation = .false.
+TDC_include_eturb_in_energy_equation = .true.
 harmonic_dissipation_length_beta = 1d0
 alpha_semiconvection = 1.0d0
 thermohaline_coeff = 1.0d0
@@ -224,7 +224,7 @@ omega_function_weight = 100d0
 !min_D_mix=1d-2
 
 !solver
-make_gradr_sticky_in_solver_iters = .true.
+make_gradr_sticky_in_solver_iters = .false.
 
 ! hydrodynamic drag for v_flag
 drag_coefficient = 1d0

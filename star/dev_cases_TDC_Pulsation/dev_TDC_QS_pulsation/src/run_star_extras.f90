@@ -23,12 +23,16 @@ module run_star_extras
    use star_def
    use const_def
    use utils_lib, only: is_bad
+   use ionization_diagnostics, only: ion_num_profile_columns, ion_num_history_columns, &
+      ion_profile_columns, ion_history_columns
 
    implicit none
 
    include 'run_star_extras_TDC_pulsation_defs.inc'
 
    logical :: in_inlist_pulses, turn_off_remesh
+   logical :: ionization_rates_ready = .false.
+   logical :: ionization_enabled = .false.
    integer :: steps_per_period, timestep_drop_model_number, &
       turn_off_remesh_model_number, freeze_surface_cell_remesh_model_number
    real(dp) :: max_dt_before_pulse, max_dt_during_pulse
@@ -75,7 +79,10 @@ contains
       logical, intent(in) :: restart
       integer, intent(out) :: ierr
 
+      ionization_rates_ready = .false.
       call TDC_pulsation_extras_startup(id, restart, ierr)
+      if (ierr /= 0) return
+      call set_cycle_output(id, ierr)
    end subroutine extras_startup
 
 
@@ -86,15 +93,29 @@ contains
       logical :: have_dt_limit
       type(star_info), pointer :: s
 
+      ionization_rates_ready = .false.
       extras_start_step = terminate
       ierr = 0
       call star_ptr(id, s, ierr)
       if (ierr /= 0) return
 
+      if (s% x_logical_ctrl(7) .and. s% x_integer_ctrl(7) > 0) then
+         if (num_periods >= s% x_integer_ctrl(7)) then
+            s% termination_code = t_extras_finish_step
+            return
+         end if
+      end if
+
       if (in_inlist_pulses .and. s% x_logical_ctrl(25)) &
          s% convergence_ignore_equL_residuals = s% model_number < 10
 
       if (in_inlist_pulses) then
+         if (s% x_logical_ctrl(26) .and. s% comoving_atmosphere_mass > 0d0 .and. &
+               s% model_number > s% star_LNA_model_number .and. s% atm_T_tau_opacity == 'varying') then
+            s% atm_T_tau_opacity = 'fixed'
+            write(*,'(a,i0)') 'Switch to fixed atmospheric opacity after model ', s% model_number
+         end if
+
          if (s% model_number > timestep_drop_model_number) then
             if (max_dt_during_pulse > 0d0) &
                s% max_timestep = max_dt_during_pulse
@@ -165,10 +186,41 @@ contains
       call star_ptr(id, s, ierr)
       if (ierr /= 0) return
 
+      ionization_rates_ready = s% result_reason == result_reason_normal
       extras_finish_step = TDC_pulsation_extras_finish_step(id)
+      call set_cycle_output(id, ierr)
+      if (ierr /= 0) extras_finish_step = terminate
       if (extras_finish_step == terminate) &
          s% termination_code = t_extras_finish_step
    end function extras_finish_step
+
+
+   subroutine set_cycle_output(id, ierr)
+      integer, intent(in) :: id
+      integer, intent(out) :: ierr
+      type(star_info), pointer :: s
+
+      ionization_enabled = .false.
+      call star_ptr(id, s, ierr)
+      if (ierr /= 0) return
+      if (.not. s% x_logical_ctrl(7) .or. s% x_integer_ctrl(10) <= 0) return
+      if (num_periods < s% x_integer_ctrl(10)) return
+      if (len_trim(s% x_character_ctrl(1)) == 0) then
+         write(*,*) 'Missing log directory for dense cycle output'
+         ierr = -1
+         return
+      end if
+
+      ionization_enabled = .true.
+      if (trim(s% log_directory) /= trim(s% x_character_ctrl(1))) then
+         write(*,*) 'Dense cycle output after completed cycle', num_periods
+         s% log_directory = s% x_character_ctrl(1)
+      end if
+      s% profile_interval = 1
+      s% history_interval = 1
+      s% need_to_save_profiles_now = .true.
+      s% need_to_update_history_now = .true.
+   end subroutine set_cycle_output
 
 
    subroutine extras_after_evolve(id, ierr)
@@ -183,7 +235,7 @@ contains
       integer, intent(in) :: id
 
       how_many_extra_history_columns = &
-         TDC_pulsation_how_many_extra_history_columns(id)
+         TDC_pulsation_how_many_extra_history_columns(id) + 8 + ion_num_history_columns
    end function how_many_extra_history_columns
 
 
@@ -193,8 +245,76 @@ contains
       real(dp) :: vals(n)
       integer, intent(out) :: ierr
 
+      type(star_info), pointer :: s
+      integer :: n_tdc, i
+      real(dp) :: lnP, lnT, partials(8), P_bc, area, velocity, velocity_work, P_theta, momentum_velocity
+
+      n_tdc = TDC_pulsation_how_many_extra_history_columns(id)
       call TDC_pulsation_data_for_extra_history_columns( &
-         id, n, names, vals, ierr)
+         id, n_tdc, names(1:n_tdc), vals(1:n_tdc), ierr)
+      if (ierr /= 0) return
+      call star_ptr(id, s, ierr)
+      if (ierr /= 0) return
+
+      ! Match the applied pressure; P_surf can be overwritten by other atmosphere calls.
+      if (s% comoving_atmosphere_mass > 0d0) then
+         P_bc = two_thirds*s% L(1)/clight + s% comoving_atmosphere_mass*( &
+            s% cgrav(1)*s% m(1)/(s% r(1)*s% r_start(1)) + s% dxh_u(1)/s% dt)
+      else if (s% use_zero_Pgas_outer_BC) then
+         P_bc = (crad/3d0)*s% T_start(1)**4
+      else if (s% use_fixed_Psurf_outer_BC) then
+         P_bc = s% fixed_Psurf
+      else
+         call star_get_surf_PT(id, .true., .true., .true., &
+            lnT, partials(1), partials(2), partials(3), partials(4), &
+            lnP, partials(5), partials(6), partials(7), partials(8), ierr)
+         if (ierr /= 0) return
+         P_bc = exp(lnP)
+         if (s% use_momentum_outer_BC .and. s% floor_momentum_outer_BC_at_Prad) &
+            P_bc = max(P_bc, (crad/3d0)*exp(4d0*lnT))
+      end if
+
+      area = 4d0*pi*s% r(1)**2
+      if (s% using_velocity_time_centering) &
+         area = 4d0*pi*(s% r(1)**2 + s% r(1)*s% r_start(1) + s% r_start(1)**2)/3d0
+
+      velocity = 0d0
+      velocity_work = 0d0
+      momentum_velocity = 0d0
+      if (s% u_flag) then
+         velocity = s% u_face_ad(1)%val
+         velocity_work = velocity
+         momentum_velocity = s% u(1)
+         if (s% using_velocity_time_centering) then
+            momentum_velocity = 0.5d0*(s% u(1) + s% u_start(1))
+            P_theta = 1d0
+            if (s% include_P_in_velocity_time_centering .and. &
+                  s% lnT(1)/ln10 <= s% max_logT_for_include_P_and_L_in_velocity_time_centering) &
+               P_theta = s% P_theta_for_velocity_time_centering
+            velocity_work = 0.5d0*(velocity + s% u_face_start(1)) + &
+               (P_theta - 0.5d0)*(s% u_face_P_ad(1)%val - s% u_face_P_start(1))
+         end if
+      else if (s% v_flag) then
+         velocity = s% v(1)
+         velocity_work = s% vc(1)
+         momentum_velocity = velocity_work
+      end if
+
+      ! Positive atmosphere work adds energy to the envelope. Units are cgs.
+      if (s% comoving_atmosphere_mass > 0d0) P_bc = P_bc/area
+      i = n_tdc + 1
+      names(i) = 'P_surf_bc'; vals(i) = P_bc; i = i+1
+      names(i) = 'r_surf_start'; vals(i) = s% r_start(1); i = i+1
+      names(i) = 'v_surf_face'; vals(i) = velocity; i = i+1
+      names(i) = 'v_surf_face_work'; vals(i) = velocity_work; i = i+1
+      names(i) = 'surf_area_work'; vals(i) = area; i = i+1
+      names(i) = 'atm_power_on'; vals(i) = -s% work_outward_at_surface; i = i+1
+      names(i) = 'atm_work_on'; vals(i) = -s% work_outward_at_surface*s% dt; i = i+1
+      names(i) = 'atm_momentum_power_on'; vals(i) = -P_bc*area*momentum_velocity
+
+      i = i+1
+      call ion_history_columns(id, n-i+1, names(i:n), vals(i:n), &
+         ionization_rates_ready, ierr, enabled=ionization_enabled)
    end subroutine data_for_extra_history_columns
 
 
@@ -202,7 +322,7 @@ contains
       integer, intent(in) :: id
 
       how_many_extra_profile_columns = &
-         TDC_pulsation_how_many_extra_profile_columns(id)
+         TDC_pulsation_how_many_extra_profile_columns(id) + ion_num_profile_columns
    end function how_many_extra_profile_columns
 
 
@@ -212,8 +332,14 @@ contains
       real(dp) :: vals(nz, n)
       integer, intent(out) :: ierr
 
+      integer :: n_tdc
+
+      n_tdc = TDC_pulsation_how_many_extra_profile_columns(id)
       call TDC_pulsation_data_for_extra_profile_columns( &
-         id, n, nz, names, vals, ierr)
+         id, n_tdc, nz, names(1:n_tdc), vals(:,1:n_tdc), ierr)
+      if (ierr /= 0) return
+      call ion_profile_columns(id, n - n_tdc, nz, names(n_tdc+1:n), vals(:,n_tdc+1:n), &
+         ionization_rates_ready, ierr, enabled=ionization_enabled)
    end subroutine data_for_extra_profile_columns
 
 
@@ -299,22 +425,24 @@ contains
       d_lnfree_e_for_kap_dlnRho = d_lnfree_e_dlnRho
       d_lnfree_e_for_kap_dlnT = d_lnfree_e_dlnT
 
-      if (k >= 1 .and. k <= s% nz .and. &
-            log10_T > 3.7d0 .and. s% eos_frac_ideal(k) > 0d0) then
-         call basic_composition_info( &
-            species, chem_id, xa, X, Y, Z, abar, zbar, z2bar, z53bar, &
-            ye, mass_correction, sumx)
-         if (ye > 0d0) then
-            frac_ideal = s% eos_frac_ideal(k)
-            lnfree_e_ideal = log(1d-20/avo) - ln10*log10_rho
-            delta_lnfree_e_ideal = log(ye) - lnfree_e_ideal
+      ! Atmosphere calls have k = 0 and no cell EOS fractions.
+      if (k >= 1 .and. k <= s% nz .and. log10_T > 3.7d0) then
+         if (s% eos_frac_ideal(k) > 0d0) then
+            call basic_composition_info( &
+               species, chem_id, xa, X, Y, Z, abar, zbar, z2bar, z53bar, &
+               ye, mass_correction, sumx)
+            if (ye > 0d0) then
+               frac_ideal = s% eos_frac_ideal(k)
+               lnfree_e_ideal = log(1d-20/avo) - ln10*log10_rho
+               delta_lnfree_e_ideal = log(ye) - lnfree_e_ideal
 
-            ! Replace only the ideal EOS contribution to lnfree_e.
-            lnfree_e_for_kap = lnfree_e + frac_ideal*delta_lnfree_e_ideal
-            d_lnfree_e_for_kap_dlnRho = d_lnfree_e_dlnRho + &
-               s% d_eos_dlnd(i_frac_ideal,k)*delta_lnfree_e_ideal + frac_ideal
-            d_lnfree_e_for_kap_dlnT = d_lnfree_e_dlnT + &
-               s% d_eos_dlnT(i_frac_ideal,k)*delta_lnfree_e_ideal
+               ! Replace only the ideal EOS contribution to lnfree_e.
+               lnfree_e_for_kap = lnfree_e + frac_ideal*delta_lnfree_e_ideal
+               d_lnfree_e_for_kap_dlnRho = d_lnfree_e_dlnRho + &
+                  s% d_eos_dlnd(i_frac_ideal,k)*delta_lnfree_e_ideal + frac_ideal
+               d_lnfree_e_for_kap_dlnT = d_lnfree_e_dlnT + &
+                  s% d_eos_dlnT(i_frac_ideal,k)*delta_lnfree_e_ideal
+            end if
          end if
       end if
 

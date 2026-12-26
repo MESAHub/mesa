@@ -17,14 +17,17 @@
 /
 
 &eos
+   use_OPAL_SCVH = .false.
 /
 
 &star_job
    load_saved_model = .true.
-   load_model_filename = '1180.mod' ! QS model
+   ! QUEST snapshot 1142: M_BH/M_star=0.295819, initial mass 2.5e5 Msun.
+   load_model_filename = 'mod_dir/1142_2p5d5_BH30.mod'
 
    save_model_when_terminate = .true.
-   save_model_filename = 'final.mod'
+   save_model_filename = 'mod_dir/final.mod'
+   required_termination_code_string = 'extras_finish_step'
 
    ! Select one hydrodynamic velocity variable.
    change_v_flag = .true.
@@ -70,16 +73,17 @@
 
    ! Star LNA
    star_LNA_flag = .true.
-   star_LNA_model_number = 400
+   star_LNA_model_number = 350
    star_LNA_stop_after_run = .false.
    star_LNA_T_inner = 0d0 ! inner envelope temperature in K; <= 0 uses the complete model
-   star_LNA_num_modes = 15
+   star_LNA_num_modes = 1 ! perturb the fundamental mode
    star_LNA_solver = 'contour'
 
-   star_LNA_min_mode_frequency_uHz = 1d-4 ! maximum period
-   star_LNA_max_mode_frequency_uHz = 2.03d-2
+   ! Search for the fundamental mode in this frequency interval (microHz).
+   star_LNA_min_mode_frequency_uHz = 1d-4
+   star_LNA_max_mode_frequency_uHz = 6d-4
    star_LNA_min_first_mode_eta = -3d0 ! minimum logKE per cycle for the first mode
-   star_LNA_min_mode_eta = -9.25d0 ! include the damped overtones through mode 15
+   star_LNA_min_mode_eta = -5d0 ! minimum logKE per cycle for later modes
    star_LNA_max_abs_mode_eta = 100d0 ! 0 disables the absolute logKE guard
    star_LNA_max_eigenvector_residual = 2d-7
 
@@ -111,15 +115,17 @@
 
    ! Pulsation diagnostics
    x_logical_ctrl(7) = .true. ! measure nonlinear pulsation cycles
-   x_integer_ctrl(7) = -1 ! number of cycles before stopping; <= 0 disables
+   x_integer_ctrl(7) = 2 ! stop after this many completed cycles
+   x_integer_ctrl(10) = 300 ! start dense output after this many completed cycles
+   x_character_ctrl(1) = 'LOGS_last_cycles' ! dense profiles and separate history
    x_ctrl(7) = -1d0 ! expected period in days; <= 0 uses dynamical time until a period is measured
    x_ctrl(8) = -1d0 ! minimum radius excursion in Rsun; <= 0 disables
    x_ctrl(9) = 1d0 ! new-cycle weight in the running growth average
    x_ctrl(10) = 0.1d0 ! minimum period as a fraction of the target period
 
    ! TDC Pulsation timestepping.
-   x_ctrl(13) = 300 ! model number to drop timestep
-   x_ctrl(17) = 1d9 ! 1d5 ! dt before pulse, seconds
+   x_ctrl(13) = 249 ! request the smaller timestep when model_number > 249
+   x_ctrl(17) = 1d10 ! 1d5 ! dt before pulse, seconds
    x_ctrl(18) = 1d7 ! fallback timestep ceiling after pulsations begin, seconds
    x_integer_ctrl(8) = 600 ! requested timesteps per pulsation period
 
@@ -149,13 +155,13 @@
    !max_rel_delta_IE_for_mesh_total_energy_balance = 0d0 ! when above is false.
 
    okay_to_remesh = .true. ! enable standard mesh adjustment
-   x_logical_ctrl(24) = .false. ! turn off standard remeshing at x_ctrl(12)
-   x_ctrl(12) = 300 ! model number to turn off standard remeshing
+   x_logical_ctrl(24) = .false. ! keep remeshing throughout the pulsation
+   x_ctrl(12) = 249 ! freeze the mesh when model_number > 249, if enabled
 
    mesh_delta_coeff = 0.5d0
-   max_num_merge_surface_cells = 20
+   max_num_merge_surface_cells = 5 !20
    max_surface_cell_dq= 1d0
-   min_surface_cell_dq = 1d-8
+   !min_surface_cell_dq = 1d-8
    !log_tau_function_weight = 40
    P_function_weight = 0 ! must be set 0 if doing remesh, when using Pvsc, or risk resolving single zone art visc P.
 
@@ -172,6 +178,8 @@
 
    ! Time-dependent convection
    MLT_option = 'TDC'
+   TDC_use_time_averaged_convective_flux = .true.
+   turb_use_nonlinear_L_correction = .true.
    steps_before_use_TDC = 0
    use_ledoux_criterion = .true.
    include_mlt_corr_to_TDC = .false.
@@ -186,7 +194,7 @@
    TDC_alpha_D = 1d0
    TDC_alpha_R = 0d0
    TDC_alpha_Pt = 0d0
-   TDC_alpha_M = 3d0
+   TDC_alpha_M = 4d0
    TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation = .false.
    TDC_include_inner_boundary_eddy_viscosity = .true. ! for QS convective inner BC and u flag only.
 
@@ -198,27 +206,28 @@
    TDC_num_innermost_cells_forced_nonturbulent = 0
 
    ! Temperature-gradient equation
-   use_dPrad_dm_form_of_T_gradient_eqn = .false.
-   min_kap_for_dPrad_dm_eqn = 1d-4 ! opacity floor for the dPrad/dm equation
+   use_dPrad_dm_form_of_T_gradient_eqn = .true.
+   min_kap_for_dPrad_dm_eqn = 1d-8 ! opacity floor for the dPrad/dm equation
    use_flux_limiting_with_dPrad_dm_form = .false.
    x_logical_ctrl(25) = .true. ! ignore equL residuals for the first 10 models
    !convergence_ignore_equL_residuals = .true. ! include T-gradient equation in Newton solve
    make_gradr_sticky_in_solver_iters = .false.
 
    ! Hydrodynamics
-   use_TDC_Y_face_seeded_newton = .true.
+   use_TDC_Y_face_seeded_newton = .false.
    use_face_reconstruction = .false. ! incompatible with use_rsp_form_of_scale_height
-   hydro_matrix_solver = 'banded'
+   hydro_matrix_solver = 'spike'
    no_dedt_form_during_relax = .false.
    set_rho_to_dm_div_dV = .false.
 
-   ! Velocity time centering applies only to v_flag hydrodynamics.
-   steps_before_use_velocity_time_centering = 500
+   ! Previous fixed grid: Start time centering after the mesh freezes and the timestep drops.
+   ! On the moving grid, center pressure and luminosity after the timestep drops.
+   steps_before_use_velocity_time_centering = 260
    use_P_d_1_div_rho_form_of_work = .false.
    include_P_in_velocity_time_centering = .true.
-   P_theta_for_velocity_time_centering = 0.55d0
+   P_theta_for_velocity_time_centering = 0.5d0
    include_L_in_velocity_time_centering = .true.
-   L_theta_for_velocity_time_centering = 0.55d0
+   L_theta_for_velocity_time_centering = 0.5d0
    include_mlt_in_velocity_time_centering = .false.
 
    ! Artificial viscosity applies only to v_flag hydrodynamics.
@@ -227,11 +236,19 @@
    Pvsc_zsh = 0.1d0
 
    ! Surface boundary conditions
+
+   atm_T_tau_opacity = 'varying'
    use_RSP_L_eqn_outer_BC = .false.
-   use_zero_Pgas_outer_BC = .true.
+
+   use_zero_Pgas_outer_BC = .false.
    use_compression_outer_BC = .false.
-   use_momentum_outer_BC = .false.
-   floor_momentum_outer_BC_at_Prad = .true. ! require P_bc >= Prad(T_bc)
+   use_momentum_outer_BC = .true.
+   floor_momentum_outer_BC_at_Prad = .false.
+   steps_before_use_comoving_atmosphere = 350
+   ! Optional. In extras_start_step, switch from varying to fixed opacity after the
+   ! comoving atmosphere mass is set and the Star LNA kick is applied.
+   x_logical_ctrl(26) = .true.
+
 
    ! Suppress convection in shocks.
    max_abs_du_div_cs_for_convection = 100d0 ! relaxed
@@ -243,9 +260,11 @@
    non_nuc_neu_factor = 0d0
    dxdt_nuc_factor = 0d0
    mix_factor = 0d0
+   fix_d_eos_dxa_partials = .false.
 
 
    ! solver
+   use_gold_tolerances = .true.
    use_gold2_tolerances = .false.
    !gold_tol_max_residual3 = 1d-3
    !gold_tol_residual_norm3 = 1d-5
@@ -259,7 +278,7 @@
    log_directory = 'LOGS'
    photo_digits = 8
    photo_interval = 1000
-   profile_interval = 10000
+   profile_interval = 1000 ! every step in LOGS_last_cycles
    history_interval = 1
    terminal_interval = 10
    max_num_profile_models = 1000000
@@ -279,8 +298,8 @@ hard_limit_for_rel_error_in_energy_conservation = 1d99 !1d-3
 
    report_solver_progress = .false.
    report_ierr = .false.
+   show_mesh_changes = .false.
 
-   ! u_flag
    ! Set this and okay_to_remesh above to .true. to use the PPISN mesh scheme.
    use_split_merge_amr = .true.
    !max_dq = 5d-3
@@ -293,24 +312,36 @@ hard_limit_for_rel_error_in_energy_conservation = 1d99 !1d-3
 
    split_merge_amr_use_metric_zoning_for_u_flag = .true.
    split_merge_amr_reconstruct_volume_and_energy = .true.
-   split_merge_amr_metric_logR_weight = 0d0
+
+   ! Independent targets for radius, optical depth and temperature.
+   split_merge_amr_nz_logR = 250
+   split_merge_amr_nz_logtau = 300
+   split_merge_amr_nz_logT = 50
+
+   ! The weights and baseline apply when all three independent targets are zero.
+   split_merge_amr_metric_logR_weight = 0.2d0
    split_merge_amr_metric_logtau_weight = 1d0
+   split_merge_amr_metric_logT_weight = 0.1d0
    split_merge_amr_nz_baseline = 500 ! use 6000 for logR zoning
    split_merge_amr_MaxLong = 1.25d0
-   split_merge_amr_MaxShort = 2.5d0
+   split_merge_amr_MaxShort = 5d0 !2.5d0
    split_merge_amr_max_iters = 1000
-   split_merge_amr_okay_to_split_nz = .false.
+   !split_merge_amr_okay_to_split_nz = .false.
 
-   split_merge_amr_okay_to_split_1 = .false. ! this is important for pulsations.
-   x_integer_ctrl(9) = 500 ! freeze the surface-cell AMR at this model; < 0 disables
+   ! Previous fixed grid:
+   !split_merge_amr_okay_to_split_1 = .false. ! this is important for pulsations.
+   !x_integer_ctrl(9) = 250 ! freeze the surface cell with the rest of the mesh
+   split_merge_amr_okay_to_split_1 = .true.
+   x_integer_ctrl(9) = -1 ! allow surface splits and merges throughout the run
    merge_amr_ignore_surface_cells = .false.
    merge_amr_k_for_ignore_surface_cells = 2
    split_merge_amr_okay_to_split_nz = .true.
    mesh_min_dlnR = 1d-9
    merge_if_dlnR_too_small = .true.
 
-   ! this is specifically set so the QS model has a thick surface cell
-   split_merge_amr_min_surface_cell_dq = 1d-4
+   !split_merge_amr_min_surface_cell_dq = 1d-4 ! this is specifically set so the QS model has a thick surface cell
+   ! Allow the surface cell to become thin during compression.
+   split_merge_amr_min_surface_cell_dq = 1d-99
    split_merge_amr_max_surface_cell_dq = 3d-4
 
 

@@ -158,7 +158,7 @@ mass_fraction_limit_for_Skye = 1d-8
    include_mlt_corr_to_TDC = .false.
    TDC_alpha_M = 0d0
    TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation = .true.
-   TDC_include_eturb_in_energy_equation = .false.
+   TDC_include_eturb_in_energy_equation = .true.
    harmonic_dissipation_length_beta = 1d0
    alpha_semiconvection = 1d0
    thermohaline_coeff = 0d0
@@ -167,7 +167,7 @@ mass_fraction_limit_for_Skye = 1d-8
    !max_conv_vel_div_csound_maxq = 1d0
 
    ! The control below is useful when running with burning + convection during pulses.
-   make_gradr_sticky_in_solver_iters = .true.
+   make_gradr_sticky_in_solver_iters = .false.
    convergence_ignore_equL_residuals = .false.
 
    max_abs_du_div_cs_for_convection = 0.03d0
@@ -404,8 +404,6 @@ mass_fraction_limit_for_Skye = 1d-8
    x_ctrl(22) = 1d4 ! Maximum timestep in seconds during an active pulse.
                     ! A nonpositive value disables this limit.
                     ! (max_dt_during_pulse)
-
-   TDC_adjust_mass_fallback_to_mlt = .true.
 
    x_logical_ctrl(1) = .false. ! Stop 100 days after the first relaxation or at the onset
                                ! of the second pulse.

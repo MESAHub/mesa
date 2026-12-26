@@ -4,20 +4,21 @@
 dev_TDC_QS_pulsation
 ********************
 
-This example loads the quasi-star model ``1180.mod`` and resets the model
-number to zero. The envelope uses cell velocities (``u_flag``), split/merge
-AMR and ``TDC_alpha_M = 3d0``. The one-time TDC remesh is disabled.
+This example follows two radial pulsation cycles of a quasi-star with
+initial mass :math:`2.5\times10^5\,M_\odot`. It loads QUEST snapshot 1142
+from ``mod_dir/1142_2p5d5_BH30.mod`` and resets the model number to zero.
+The envelope uses cell velocities (``u_flag``), split/merge AMR and
+``TDC_alpha_M = 4d0``. The one-time TDC remesh is disabled.
+
+Set ``MESA_DIR`` to the MESA checkout, then run ``make`` and ``./rn``.
+The run should stop with ``extras_finish_step`` and save ``mod_dir/final.mod``.
 
 Star LNA
 ========
 
-At model 400, Star LNA requests 15 radial modes with
-``star_LNA_solver = 'contour'``. The search extends up to 0.0203 microhertz.
-Mode 9 has log kinetic energy growth per cycle just below -5 and mode 15
-has about -8.91. The lower cut of ``-9.25d0`` includes these damped modes.
-The first-mode threshold remains ``-3d0``. The maximum residual is
-``2d-7``. The previous settings of ``-5d0`` and ``1d0`` for the lower cut
-and residual limit admitted several poorly resolved high-frequency modes.
+At model 350, Star LNA searches for the fundamental radial mode with
+``star_LNA_solver = 'contour'``. The frequency range is 0.0001 to 0.0006
+microhertz. The maximum eigenvector residual is ``2d-7``.
 
 An incomplete or uncertain search triggers ``inverse_iteration`` before
 output or a kick. The selected modes and work integrals go to ``LNA``.
@@ -26,6 +27,13 @@ The first selected mode sets the surface velocity to 5 km/s. Set
 ``star_LNA_kick_normalization = 'peak'`` to apply the same amplitude to
 the largest absolute velocity in the envelope. With
 ``star_LNA_stop_after_run = .false.`` evolution continues after the kick.
+
+Each cycle runs from one positive-to-negative crossing of the photospheric
+velocity to the next. The first crossing starts the clock. The second
+complete cycle gives the first measurement of the fractional change in
+peak kinetic energy, ``KE_growth``. Set ``x_integer_ctrl(7) = 302`` for the
+long calculation. After cycle 300, ``x_integer_ctrl(10)`` enables the
+ionization diagnostics and profiles at every step in ``LOGS_last_cycles``.
 
 The TDC section sets ``harmonic_dissipation_length_beta = 1``. The mixing and
 dissipation length is therefore
@@ -38,9 +46,9 @@ dissipation length is therefore
 Timestep Resolution
 ===================
 
-``x_integer_ctrl(8)`` sets the requested number of timesteps per period. Once
-the model number exceeds ``x_ctrl(13)``, if this value is ``N``, the additional
-timestep limit before a measured period is
+``x_integer_ctrl(8)`` requests :math:`N=600` timesteps per period. Once
+the model number exceeds ``x_ctrl(13) = 249``, the additional timestep
+limit before a measured period is
 
 .. math::
 
@@ -60,31 +68,19 @@ or set ``x_integer_ctrl(8) <= 0`` to disable the period-based limit.
 Temperature Gradient
 ====================
 
-The default calculation uses the standard MESA temperature-gradient equation.
-Set ``use_dPrad_dm_form_of_T_gradient_eqn = .true.`` to use the
-``dPrad/dm`` form.
-The associated opacity floor and flux-limiting controls are
-listed in the temperature-gradient section. ``convergence_ignore_equL_residuals``
-is included there as a commented option, and
-``make_gradr_sticky_in_solver_iters`` controls the MLT radiative-gradient
-branch during Newton iterations. With ``x_logical_ctrl(25) = .true.``,
-``run_star_extras`` ignores the residual for the first ten models and includes
-it afterward. Set the control false before enabling the native convergence
-option.
+The calculation uses the :math:`dP_{\rm rad}/dm` form of the temperature
+gradient with ``min_kap_for_dPrad_dm_eqn = 1d-8``. TDC uses the time-averaged
+convective flux and the nonlinear luminosity correction. The radiative
+gradient can change during Newton iterations.
+
+With ``x_logical_ctrl(25) = .true.``, ``extras_start_step`` omits the
+``equL`` residual from the convergence test while the model number is
+below 10. The solver still includes the equation in the Newton step.
 
 Surface Boundary
 ================
 
-The momentum outer boundary condition uses
-``floor_momentum_outer_BC_at_Prad = .true.``. It applies
-
-.. math::
-
-   P_{\rm bc} \leftarrow \max\left(P_{\rm bc},\frac{aT_{\rm bc}^4}{3}\right)
-
-before evaluating the momentum boundary condition. This prevents the
-atmosphere from imposing a negative gas pressure. It is separate from
-``min_kap_for_dPrad_dm_eqn``, which floors the face opacity in the
-temperature-gradient equation.
-
-Last-Updated: 2026-08-27 by Ebraheem Farag
+The surface uses the momentum boundary condition with
+``floor_momentum_outer_BC_at_Prad = .false.``. After the kick, once the
+comoving atmosphere has positive mass, ``x_logical_ctrl(26) = .true.``
+switches ``atm_T_tau_opacity`` from ``'varying'`` to ``'fixed'``.

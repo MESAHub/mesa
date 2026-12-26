@@ -17,8 +17,9 @@ restart_photo
 LNA/
 
 # Saved models and custom run data
-mod_dir/
+mod_dir/*
 *.mod
+!mod_dir/1142_2p5d5_BH30.mod
 !standard_he_dep.mod
 !model_00000800.mod
 
