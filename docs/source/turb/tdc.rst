@@ -211,11 +211,33 @@ The profile column ``mlt_Y_face`` gives the TDC solution for
 change the gradient and final speed. The control applies to local TDC
 and has no effect on steady MLT, RSP or RSP2.
 
-With either speed, the default correction uses the local slope of the
-luminosity curve to convert the Newton correction in luminosity to a change in
-:math:`\mathcal{Y}`. It then evaluates the luminosity at the proposed
-gradient. The difference from the tangent gives an extra luminosity
-that heats one cell and cools its neighbor.
+The nonlinear luminosity correction
+-----------------------------------
+
+At each stellar trial, TDC solves for :math:`\mathcal{Y}` at the current
+luminosity, temperature and density. A large Newton correction to the
+luminosity can leave :math:`\mathcal{Y}` nearly unchanged if the temperature
+and density corrections cancel its effect. To predict the change in
+:math:`\mathcal{Y}`, the solver therefore uses the Newton corrections
+:math:`\Delta x_{i,\rm N}` to all the structure variables at the face and
+in the neighboring cells,
+
+.. math::
+
+   \Delta\mathcal{Y}_{\rm N} =
+   \sum_i \frac{\partial\mathcal{Y}}{\partial x_i}\Delta x_{i,\rm N}.
+
+Let :math:`F(\mathcal{Y})=L_{\rm rad}+L_{\rm conv}` be the luminosity
+curve with the face coefficients held fixed. The Newton step already
+includes the tangent to this curve. The extra luminosity is
+
+.. math::
+
+   F(\mathcal{Y}+\Delta\mathcal{Y}_{\rm N})-F(\mathcal{Y})
+   - F'(\mathcal{Y})\,\Delta\mathcal{Y}_{\rm N}.
+
+This difference vanishes for a linear radiative relation. It can be
+large when the proposed change in gradient extinguishes convection.
 
 At fixed density and composition, an extra outward luminosity
 :math:`\delta L_k` at face :math:`k` changes the temperature of cell
@@ -252,7 +274,7 @@ The independent control :ref:`reference/controls:TDC_use_time_averaged_convectiv
 selects the mean speed when true and :math:`w_{\rm flux}=w(\Delta t)` when false.
 
 Coupling the luminosity correction to composition
-------------------------------------------------
+-------------------------------------------------
 
 During rapid burning, a small temperature change can alter the nuclear
 heating appreciably. Set :ref:`reference/controls:turb_couple_L_to_composition`
@@ -260,20 +282,9 @@ to ``.true.`` to include the abundance response in the nonlinear luminosity
 correction. This experimental option is off by default. It requires the
 stellar solver to solve for composition together with the structure.
 
-The solver first computes :math:`\Delta\mathcal{Y}_{\rm N}` from the change
-in all the structure variables in the Newton step. For the TDC luminosity
-curve :math:`F(\mathcal{Y})=L-Q(\mathcal{Y})`, the extra luminosity at
-fixed structure is
-
-.. math::
-
-   F(\mathcal{Y}+\Delta\mathcal{Y}_{\rm N})-F(\mathcal{Y})
-   - F'(\mathcal{Y})\,\Delta\mathcal{Y}_{\rm N}.
-
-The last term removes the change already included in the Newton step.
 The tridiagonal solve above gives the extra changes :math:`z` in
-:math:`L` and :math:`\ln T` at fixed composition. How much do these
-changes disturb the energy balance during burning?
+:math:`L` and :math:`\ln T` at fixed composition. With composition coupling
+enabled, the solver checks how these changes affect the energy balance.
 
 Let :math:`R_{E,k}` be the scaled energy residual in cell :math:`k` and
 :math:`J_{E,k}` its row in the stellar Jacobian. The ordinary Newton

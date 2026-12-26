@@ -2338,9 +2338,10 @@
       ! turb_use_nonlinear_L_correction
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-      ! Convert the Newton correction in luminosity to a change in
-      ! :math:`Y = \nabla_T - \nabla_{\rm L}` using the local slope.
-      ! Evaluate the TDC luminosity at the proposed gradient.
+      ! Use the Newton corrections to all the structure variables to predict
+      ! the change in :math:`Y = \nabla_T - \nabla_{\rm L}`. Evaluate the TDC
+      ! luminosity at the proposed gradient and subtract the change already
+      ! included in the Newton step.
       ! A tridiagonal solve accounts for how the extra luminosity heats one
       ! cell and cools the other. The solver damps the luminosity and temperature
       ! corrections together. The next trial solves for :math:`Y` as usual.
@@ -2358,11 +2359,10 @@
       ! turb_couple_L_to_composition
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-      ! With ``turb_use_nonlinear_L_correction``, use the Newton change in
-      ! :math:`Y` from all the structure variables. Check the extra
-      ! luminosity and temperature corrections against the linearized
-      ! energy equation in each cell. If the predicted error exceeds the
-      ! local energy balance and the residual tolerance, solve for the
+      ! With ``turb_use_nonlinear_L_correction``, check the extra luminosity
+      ! and temperature corrections against the linearized energy equation
+      ! in each cell. If the predicted error exceeds the local energy
+      ! balance and the residual tolerance, solve for the
       ! luminosity, temperature and abundance corrections together.
       ! If a trial fails the residual test, try correcting the abundances
       ! before reducing the step.
