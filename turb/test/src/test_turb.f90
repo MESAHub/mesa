@@ -650,6 +650,21 @@ contains
       if (dL /= 0d0 .or. dL_dY /= 0d0) &
          call mesa_error(__FILE__, __LINE__, 'Incorrect TDC tangent across the radiative boundary')
 
+      ! With the Cox factor off, braking can give a finite mean speed.
+      ! At Y = -1 the mean amplitude is 3/4. Keep the Newton step to Y = 1.
+      face%info = info
+      face%info%A0 = 1d0
+      face%info%L = -1.75d0
+      face%Y = -1d0
+      dL = TDC_luminosity_correction(face, 2d0, dL_dY)
+      if (dL /= 0d0 .or. dL_dY /= 0d0) &
+         call mesa_error(__FILE__, __LINE__, 'Extra TDC luminosity from braking to growth')
+      face%info%L = 0d0
+      face%Y = 0d0
+      dL = TDC_luminosity_correction(face, 1d0, dL_dY)
+      if (dL /= 0d0 .or. dL_dY /= 0d0) &
+         call mesa_error(__FILE__, __LINE__, 'Extra TDC luminosity from neutral to positive Y')
+
       ! With Gamma = 1 and Y = 4 the limiter saturates. Radiative damping
       ! gives A' = sqrt(2/3)/2 - ln(2)*A, independent of Y near this root.
       info%include_mlt_corr_to_TDC = .true.

@@ -286,6 +286,13 @@ module turb
       associate (info => face%info)
          ! A radiative Cox solution provides no efficiency for growth.
          if (face%Y > 0d0 .and. info%include_mlt_corr_to_TDC .and. info%Gamma%val <= 0d0) return
+
+         ! Extrapolating from braking to growth can greatly overestimate the
+         ! change in convective luminosity. Keep the stellar Newton step here.
+         Y_trial%val = face%Y + dY_N
+         if (is_bad(Y_trial%val)) return
+         if (face%Y <= 0d0 .and. Y_trial%val > 0d0) return
+
          call eval_xis(info, coeffs)
          Y%val = face%Y
          Y%d1val1 = 1d0
@@ -298,13 +305,10 @@ module turb
          dL_dY = face%superad_reduction_factor*dL_dY
          if (is_bad(dL_dY) .or. dL_dY <= 0d0) return
 
-         Y_trial%val = face%Y + dY_N
-         if (is_bad(Y_trial%val)) return
          if (Y_trial%val == face%Y) then
             dL_dY_trial = dL_dY
             return
          end if
-         if (Y_trial%val > 0d0 .and. info%include_mlt_corr_to_TDC .and. info%Gamma%val <= 0d0) return
          Y_trial%d1val1 = 1d0
          call compute_Q_with_coeffs(info, coeffs, Y_trial, Q_trial, Af, A_trial)
          if (A_trial%val > info%max_flux_amplitude) return
