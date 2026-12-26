@@ -20,13 +20,12 @@
       module star_partitioned_lu
       use const_def, only: dp, i8
       use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-      !$ use omp_lib, only: omp_get_max_threads, omp_get_num_threads, omp_get_thread_limit
+      !$ use omp_lib, only: omp_get_max_threads, omp_get_thread_limit
       implicit none
       private
       public :: partitioned_lu_solve
 
-      integer, parameter :: max_partitions = 8
-      integer, parameter :: response_panel_width = 64, parallel_separator_min_width = 64
+      integer, parameter :: response_panel_width = 64
       integer, parameter :: auxiliary_min_width = 64
 
       ! Many entries in the band are zero, especially in the abundance rows.
@@ -61,7 +60,12 @@
 
          ! Each partition and each separator needs at least one zone.
          ! Keep the same separators and elimination order with any thread count.
-         parts = min(max_partitions, 1+(nz-1)/2)
+         ! Bisect the mesh while each partition has at least as many zones
+         ! as the separator system. Each split keeps the previous separators.
+         parts = 1
+         do while (4_i8*parts*parts <= nz)
+            parts = 2*parts
+         end do
          threads = 1
          !$ threads = min(parts, omp_get_max_threads(), omp_get_thread_limit())
          if (parts == 1) then
@@ -127,18 +131,25 @@
          real(dp), intent(in) :: lower(nvar,nvar,nz), diag(nvar,nvar,nz), upper(nvar,nvar,nz), rhs(nvar,nz)
          real(dp), intent(out) :: x(nvar,nz)
          integer, intent(out) :: ierr
-         integer :: separators(0:parts), status(parts), pivots((parts-1)*nvar), separator_status(parts-1)
-         integer :: part, first, last, j, s, row, next, width
+         integer :: separators(0:parts), status(parts)
+         integer :: part, first, last, j, s
          integer(i8) :: remaining
          logical :: reversed(parts)
          type(band_chunk) :: chunks(parts)
-         real(dp) :: end_tips(nvar,nvar+1,2)
-         real(dp) :: left_tips(nvar,2*nvar+1,parts-2), right_tips(nvar,2*nvar+1,parts-2)
-         real(dp), allocatable :: interface_matrix(:,:)
-         real(dp) :: interface_rhs(nvar,parts-1), row_max(nvar)
-         real(dp) :: sep_lower(nvar,nvar,parts-1), sep_upper(nvar,nvar,parts-1)
+         real(dp), allocatable :: left_tips(:,:,:), right_tips(:,:,:), interface_matrix(:,:,:)
+         real(dp) :: end_tips(nvar,nvar+1,2), interface_rhs(nvar,parts-1), row_max(nvar)
+         real(dp) :: sep_lower(nvar,nvar), sep_upper(nvar,nvar)
 
-         reversed = .false.
+         allocate(left_tips(nvar,2*nvar+1,parts-2), right_tips(nvar,2*nvar+1,parts-2), stat=ierr)
+         if (ierr /= 0) then
+            ierr = -1
+            return
+         end if
+         ! For equal bandwidths keep the elimination direction of each end
+         ! partition when the mesh is subdivided. Otherwise use the narrower
+         ! lower band selected in pack_band.
+         reversed(:parts/2) = .false.
+         reversed(parts/2+1:) = .true.
          separators(0) = 0
          separators(parts) = nz+1
          ! Reserve one zone per partition and separator, then divide the rest evenly.
@@ -147,7 +158,8 @@
             separators(j) = 2*j + int(remaining*j/parts)
          end do
 
-         !$omp parallel do num_threads(threads) schedule(static,1) private(first,last)
+         ! Idle workers can also solve independent panels of the same partition.
+         !$omp parallel do schedule(static,1) private(first,last)
          do part = 1, parts
             first = separators(part-1)+1
             last = separators(part)-1
@@ -171,104 +183,64 @@
             if (ierr /= 0) return
          end do
 
-         width = (parts-1)*nvar
-         allocate(interface_matrix(width,width), stat=ierr)
+         ! Adjacent separators couple only through the chunk between them.
+         ! Store the lower, diagonal and upper blocks of each row consecutively.
+         allocate(interface_matrix(nvar,3*nvar,parts-1), stat=ierr)
          if (ierr /= 0) then
             ierr = -1
             return
          end if
-         ! Small separator blocks cost less to assemble serially than to start a team.
-         if (nvar >= parallel_separator_min_width) then
-            ! Each worker owns all rows for one separator. Apply its two
-            ! chunk contributions in their original order.
-            !$omp parallel do num_threads(threads) private(row,next,s,row_max)
-            do j = 1, parts-1
-               row = (j-1)*nvar
-               next = row+nvar
-               s = separators(j)
-               call separator_row_max(nvar, lower(:,:,s), diag(:,:,s), upper(:,:,s), rhs(:,s), &
-                  row_max, separator_status(j))
-               if (separator_status(j) /= 0) cycle
-               interface_matrix(row+1:next,:) = 0d0
-               interface_matrix(row+1:next,row+1:next) = diag(:,:,s)/spread(row_max, 2, nvar)
-               interface_rhs(:,j) = rhs(:,s)/row_max
-               sep_lower(:,:,j) = lower(:,:,s)/spread(row_max, 2, nvar)
-               sep_upper(:,:,j) = upper(:,:,s)/spread(row_max, 2, nvar)
+         ! Each worker owns all rows for one separator. Apply its two
+         ! chunk contributions in their original order.
+         !$omp parallel do num_threads(threads) private(s,row_max,sep_lower,sep_upper)
+         do j = 1, parts-1
+            s = separators(j)
+            call separator_row_max(nvar, lower(:,:,s), diag(:,:,s), upper(:,:,s), rhs(:,s), row_max, status(j))
+            if (status(j) /= 0) cycle
+            interface_matrix(:,:,j) = 0d0
+            interface_matrix(:,nvar+1:2*nvar,j) = diag(:,:,s)/spread(row_max, 2, nvar)
+            interface_rhs(:,j) = rhs(:,s)/row_max
+            sep_lower = lower(:,:,s)/spread(row_max, 2, nvar)
+            sep_upper = upper(:,:,s)/spread(row_max, 2, nvar)
 
-               if (j == 1) then
-                  interface_matrix(:nvar,:nvar) = interface_matrix(:nvar,:nvar) &
-                     - matmul(sep_lower(:,:,1), end_tips(:,:nvar,1))
-                  interface_rhs(:,1) = interface_rhs(:,1) - matmul(sep_lower(:,:,1), end_tips(:,nvar+1,1))
-               else if (j == parts-1) then
-                  interface_matrix(row+1:,row+1:) = interface_matrix(row+1:,row+1:) &
-                     - matmul(sep_upper(:,:,j), end_tips(nvar:1:-1,:nvar,2))
-                  interface_rhs(:,j) = interface_rhs(:,j) - matmul(sep_upper(:,:,j), end_tips(nvar:1:-1,nvar+1,2))
-               end if
-               if (j > 1) then
-                  interface_matrix(row+1:next,row-nvar+1:next) = interface_matrix(row+1:next,row-nvar+1:next) &
-                     - matmul(sep_lower(:,:,j), right_tips(:,:2*nvar,j-1))
-                  interface_rhs(:,j) = interface_rhs(:,j) - matmul(sep_lower(:,:,j), right_tips(:,2*nvar+1,j-1))
-               end if
-               if (j < parts-1) then
-                  interface_matrix(row+1:next,row+1:next+nvar) = interface_matrix(row+1:next,row+1:next+nvar) &
-                     - matmul(sep_upper(:,:,j), left_tips(:,:2*nvar,j))
-                  interface_rhs(:,j) = interface_rhs(:,j) - matmul(sep_upper(:,:,j), left_tips(:,2*nvar+1,j))
-               end if
-               if (.not. all(ieee_is_finite(interface_matrix(row+1:next,:))) .or. &
-                   .not. all(ieee_is_finite(interface_rhs(:,j)))) separator_status(j) = -1
-            end do
-            !$omp end parallel do
-            do j = 1, parts-1
-               ierr = separator_status(j)
-               if (ierr /= 0) return
-            end do
-         else
-            interface_matrix = 0d0
-            do j = 1, parts-1
-               row = (j-1)*nvar
-               s = separators(j)
-               call separator_row_max(nvar, lower(:,:,s), diag(:,:,s), upper(:,:,s), rhs(:,s), row_max, ierr)
-               if (ierr /= 0) return
-               interface_matrix(row+1:row+nvar,row+1:row+nvar) = diag(:,:,s)/spread(row_max, 2, nvar)
-               interface_rhs(:,j) = rhs(:,s)/row_max
-               sep_lower(:,:,j) = lower(:,:,s)/spread(row_max, 2, nvar)
-               sep_upper(:,:,j) = upper(:,:,s)/spread(row_max, 2, nvar)
-            end do
-            interface_matrix(:nvar,:nvar) = interface_matrix(:nvar,:nvar) - matmul(sep_lower(:,:,1), end_tips(:,:nvar,1))
-            interface_rhs(:,1) = interface_rhs(:,1) - matmul(sep_lower(:,:,1), end_tips(:,nvar+1,1))
-            row = width-nvar
-            interface_matrix(row+1:,row+1:) = interface_matrix(row+1:,row+1:) &
-               - matmul(sep_upper(:,:,parts-1), end_tips(nvar:1:-1,:nvar,2))
-            interface_rhs(:,parts-1) = interface_rhs(:,parts-1) - matmul(sep_upper(:,:,parts-1), end_tips(nvar:1:-1,nvar+1,2))
-
-            ! Adjacent separators couple only through the chunk between them.
-            do j = 1, parts-2
-               row = (j-1)*nvar
-               next = row+nvar
-               interface_matrix(row+1:next,row+1:next+nvar) = interface_matrix(row+1:next,row+1:next+nvar) &
-                  - matmul(sep_upper(:,:,j), left_tips(:,:2*nvar,j))
-               interface_rhs(:,j) = interface_rhs(:,j) - matmul(sep_upper(:,:,j), left_tips(:,2*nvar+1,j))
-               interface_matrix(next+1:next+nvar,row+1:next+nvar) = interface_matrix(next+1:next+nvar,row+1:next+nvar) &
-                  - matmul(sep_lower(:,:,j+1), right_tips(:,:2*nvar,j))
-               interface_rhs(:,j+1) = interface_rhs(:,j+1) - matmul(sep_lower(:,:,j+1), right_tips(:,2*nvar+1,j))
-            end do
-            if (.not. all(ieee_is_finite(interface_matrix)) .or. .not. all(ieee_is_finite(interface_rhs))) then
-               ierr = -1
-               return
+            if (j == 1) then
+               interface_matrix(:,nvar+1:2*nvar,j) = interface_matrix(:,nvar+1:2*nvar,j) &
+                  - matmul(sep_lower, end_tips(:,:nvar,1))
+               interface_rhs(:,j) = interface_rhs(:,j) - matmul(sep_lower, end_tips(:,nvar+1,1))
+            else if (j == parts-1) then
+               interface_matrix(:,nvar+1:2*nvar,j) = interface_matrix(:,nvar+1:2*nvar,j) &
+                  - matmul(sep_upper, end_tips(nvar:1:-1,:nvar,2))
+               interface_rhs(:,j) = interface_rhs(:,j) - matmul(sep_upper, end_tips(nvar:1:-1,nvar+1,2))
             end if
-         end if
+            if (j > 1) then
+               interface_matrix(:,:2*nvar,j) = interface_matrix(:,:2*nvar,j) - matmul(sep_lower, right_tips(:,:2*nvar,j-1))
+               interface_rhs(:,j) = interface_rhs(:,j) - matmul(sep_lower, right_tips(:,2*nvar+1,j-1))
+            end if
+            if (j < parts-1) then
+               interface_matrix(:,nvar+1:,j) = interface_matrix(:,nvar+1:,j) - matmul(sep_upper, left_tips(:,:2*nvar,j))
+               interface_rhs(:,j) = interface_rhs(:,j) - matmul(sep_upper, left_tips(:,2*nvar+1,j))
+            end if
+            if (.not. all(ieee_is_finite(interface_matrix(:,:,j))) .or. &
+                .not. all(ieee_is_finite(interface_rhs(:,j)))) status(j) = -1
+         end do
+         !$omp end parallel do
+         deallocate(left_tips, right_tips)
+         do j = 1, parts-1
+            ierr = status(j)
+            if (ierr /= 0) return
+         end do
          ! The recursive solve preserves the matrix and RHS if a local pivot
-         ! fails, so the dense solve can still pivot across separator blocks.
-         if (nvar >= parallel_separator_min_width) then
-            call solve_recursive_interface_parallel(nvar, parts-1, interface_matrix, interface_rhs, ierr, threads)
-         else
-            call solve_recursive_interface(nvar, parts-1, interface_matrix, interface_rhs, ierr)
-         end if
+         ! fails, so the band solve can still pivot across separator blocks.
+         call solve_recursive_interface(nvar, parts-1, interface_matrix, interface_rhs, ierr, threads)
          if (ierr /= 0) then
-            call dgetrf(width, width, interface_matrix, width, pivots, ierr)
-            if (ierr /= 0) return
-            call dgetrs('N', width, 1, interface_matrix, width, pivots, interface_rhs, width, ierr)
-            if (ierr /= 0) return
+            block
+               type(band_chunk) :: band
+               real(dp) :: solution(nvar,parts-1)
+               call solve_unpartitioned(nvar, parts-1, interface_matrix(:,:nvar,:), &
+                  interface_matrix(:,nvar+1:2*nvar,:), interface_matrix(:,2*nvar+1:,:), interface_rhs, solution, band, ierr)
+               if (ierr /= 0) return
+               interface_rhs = solution
+            end block
          end if
          do j = 1, parts-1
             x(:,separators(j)) = interface_rhs(:,j)
@@ -470,14 +442,13 @@
          type(band_chunk), intent(inout) :: chunk
          integer, intent(in) :: first_end, right_start
          integer, intent(out) :: ierr
-         integer :: nrhs, panel_count, panel, lo, hi, n, omp_workers
+         integer :: nrhs, panel_count, panel, lo, hi, n
          integer :: panel_status(size(chunk% response,1))
 
          ierr = 0
          nrhs = size(chunk% response,1)
-         omp_workers = 1
-         !$ omp_workers = omp_get_num_threads()
-         if (omp_workers <= 1 .or. nrhs <= response_panel_width) then
+         ! Keep the same panel boundaries even when one worker solves every panel.
+         if (nrhs <= response_panel_width) then
             call band_response_sweep(nrhs, chunk% n, chunk% kl, chunk% ku, chunk% band, &
                chunk% pivots, first_end, right_start, chunk% response)
             return
@@ -1036,109 +1007,28 @@
       end subroutine forward_substitute
 
 
-      subroutine solve_recursive_interface(nvar, blocks, matrix, rhs, ierr)
-         integer, intent(in) :: nvar, blocks
-         real(dp), intent(in) :: matrix(nvar*blocks,nvar*blocks)
-         real(dp), intent(inout) :: rhs(nvar,blocks)
-         integer, intent(out) :: ierr
-         real(dp) :: diagonal(nvar,nvar,blocks), responses(nvar,2*nvar+1,blocks)
-         real(dp) :: solution(nvar,blocks), coupling(nvar,nvar)
-         integer :: pivots(nvar), stride, block, first, last, left, right, rhs_column
-
-         ierr = -1
-         if (blocks < 1) return
-         rhs_column = 2*nvar+1
-         responses = 0d0
-         do block = 1, blocks
-            first = (block-1)*nvar+1
-            last = block*nvar
-            diagonal(:,:,block) = matrix(first:last,first:last)
-            if (block > 1) responses(:,:nvar,block) = matrix(first:last,first-nvar:first-1)
-            if (block < blocks) responses(:,nvar+1:2*nvar,block) = matrix(first:last,last+1:last+nvar)
-            responses(:,rhs_column,block) = rhs(:,block)
-         end do
-
-         ! At each level the odd active blocks are independent. Retain their
-         ! responses to both neighboring blocks and eliminate them from the
-         ! even rows. The remaining Schur complement is block tridiagonal.
-         stride = 1
-         do
-            do block = stride, blocks, 2*stride
-               call dgetrf(nvar, nvar, diagonal(:,:,block), nvar, pivots, ierr)
-               if (ierr /= 0) return
-               call dgetrs('N', nvar, rhs_column, diagonal(:,:,block), nvar, pivots, responses(:,:,block), nvar, ierr)
-               if (ierr /= 0) return
-            end do
-            if (2*stride > blocks) exit
-
-            do block = 2*stride, blocks, 2*stride
-               left = block-stride
-               right = block+stride
-               call dgemm('N', 'N', nvar, nvar, nvar, -1d0, responses(:,:nvar,block), nvar, &
-                  responses(:,nvar+1:2*nvar,left), nvar, 1d0, diagonal(:,:,block), nvar)
-               if (right <= blocks) call dgemm('N', 'N', nvar, nvar, nvar, -1d0, responses(:,nvar+1:2*nvar,block), nvar, &
-                  responses(:,:nvar,right), nvar, 1d0, diagonal(:,:,block), nvar)
-               call dgemv('N', nvar, nvar, -1d0, responses(:,:nvar,block), nvar, &
-                  responses(:,rhs_column,left), 1, 1d0, responses(:,rhs_column,block), 1)
-               if (right <= blocks) call dgemv('N', nvar, nvar, -1d0, responses(:,nvar+1:2*nvar,block), nvar, &
-                  responses(:,rhs_column,right), 1, 1d0, responses(:,rhs_column,block), 1)
-
-               call dgemm('N', 'N', nvar, nvar, nvar, -1d0, responses(:,:nvar,block), nvar, &
-                  responses(:,:nvar,left), nvar, 0d0, coupling, nvar)
-               responses(:,:nvar,block) = coupling
-               if (right <= blocks) then
-                  call dgemm('N', 'N', nvar, nvar, nvar, -1d0, responses(:,nvar+1:2*nvar,block), nvar, &
-                     responses(:,nvar+1:2*nvar,right), nvar, 0d0, coupling, nvar)
-                  responses(:,nvar+1:2*nvar,block) = coupling
-               else
-                  responses(:,nvar+1:2*nvar,block) = 0d0
-               end if
-            end do
-            stride = 2*stride
-         end do
-
-         solution = responses(:,rhs_column,:)
-         do while (stride > 1)
-            stride = stride/2
-            do block = stride, blocks, 2*stride
-               left = block-stride
-               right = block+stride
-               if (left >= 1) call dgemv('N', nvar, nvar, -1d0, responses(:,:nvar,block), nvar, &
-                  solution(:,left), 1, 1d0, solution(:,block), 1)
-               if (right <= blocks) call dgemv('N', nvar, nvar, -1d0, responses(:,nvar+1:2*nvar,block), nvar, &
-                  solution(:,right), 1, 1d0, solution(:,block), 1)
-            end do
-         end do
-         if (.not. all(ieee_is_finite(solution))) then
-            ierr = -1
-            return
-         end if
-         rhs = solution
-      end subroutine solve_recursive_interface
-
-
-      subroutine solve_recursive_interface_parallel(nvar, blocks, matrix, rhs, ierr, threads)
+      subroutine solve_recursive_interface(nvar, blocks, matrix, rhs, ierr, threads)
          integer, intent(in) :: nvar, blocks, threads
-         real(dp), intent(in) :: matrix(nvar*blocks,nvar*blocks)
+         real(dp), intent(in) :: matrix(nvar,3*nvar,blocks)
          real(dp), intent(inout) :: rhs(nvar,blocks)
          integer, intent(out) :: ierr
-         real(dp) :: diagonal(nvar,nvar,blocks), responses(nvar,2*nvar+1,blocks)
+         real(dp), allocatable :: diagonal(:,:,:), responses(:,:,:)
          real(dp) :: solution(nvar,blocks), coupling(nvar,nvar)
-         integer :: pivots(nvar), stride, block, first, last, left, right, rhs_column
+         integer :: pivots(nvar), stride, block, left, right, rhs_column
          integer :: block_status(blocks)
 
          ierr = -1
          if (blocks < 1) return
          rhs_column = 2*nvar+1
-         responses = 0d0
-         do block = 1, blocks
-            first = (block-1)*nvar+1
-            last = block*nvar
-            diagonal(:,:,block) = matrix(first:last,first:last)
-            if (block > 1) responses(:,:nvar,block) = matrix(first:last,first-nvar:first-1)
-            if (block < blocks) responses(:,nvar+1:2*nvar,block) = matrix(first:last,last+1:last+nvar)
-            responses(:,rhs_column,block) = rhs(:,block)
-         end do
+         allocate(diagonal(nvar,nvar,blocks), responses(nvar,rhs_column,blocks), stat=ierr)
+         if (ierr /= 0) then
+            ierr = -1
+            return
+         end if
+         diagonal = matrix(:,nvar+1:2*nvar,:)
+         responses(:,:nvar,:) = matrix(:,:nvar,:)
+         responses(:,nvar+1:2*nvar,:) = matrix(:,2*nvar+1:,:)
+         responses(:,rhs_column,:) = rhs
 
          ! At each level the odd active blocks are independent. Retain their
          ! responses to both neighboring blocks and eliminate them from the
@@ -1208,7 +1098,7 @@
             return
          end if
          rhs = solution
-      end subroutine solve_recursive_interface_parallel
+      end subroutine solve_recursive_interface
 
 
       end module star_partitioned_lu
