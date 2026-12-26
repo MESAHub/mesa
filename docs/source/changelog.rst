@@ -52,9 +52,9 @@ separately from the thermal ``eps_mdot`` correction and the subsequent exchange
 of energy between turbulence and gas. The
 :ref:`reference/controls:TDC_adjust_mass_fallback_to_mlt` control is now listed
 beside ``TDC_include_eturb_in_energy_equation`` in the main TDC controls.
-Its default remains true, selecting instantaneous MLT in cells
-touched by mass adjustment. Setting it to false retains TDC with the transported
-starting state. Both choices use the same turbulent energy remap.
+It now defaults to false. Cells touched by mass adjustment continue to use
+TDC with the transported starting state. Set it to true to use instantaneous
+MLT in those cells. Both choices use the same turbulent energy remap.
 
 Added ``atm_T_tau_Rho_outer`` to set the density used to estimate the
 initial gas pressure in an atmosphere with varying opacity. The default

@@ -2417,7 +2417,7 @@
 
       ! ::
 
-     TDC_adjust_mass_fallback_to_mlt = .true.
+      TDC_adjust_mass_fallback_to_mlt = .false.
 
 
       ! use_rsp_form_of_scale_height
