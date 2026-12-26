@@ -159,7 +159,7 @@
          end do
 
          ! Idle workers can also solve independent panels of the same partition.
-         !$omp parallel do schedule(static,1) private(first,last)
+         !$omp parallel do schedule(dynamic,1) private(first,last)
          do part = 1, parts
             first = separators(part-1)+1
             last = separators(part)-1
