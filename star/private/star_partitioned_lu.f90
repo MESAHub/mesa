@@ -29,6 +29,8 @@
       integer, parameter :: response_panel_width = 64, parallel_separator_min_width = 64
       integer, parameter :: auxiliary_min_width = 64
 
+      ! Many entries in the band are zero, especially in the abundance rows.
+      ! Unblocked LU (DGBTF2) lets BLAS skip column updates for zeros in the pivot row.
       type :: band_chunk
          integer :: n, kl, ku, ldab
          integer :: aux_slot = 0
@@ -342,7 +344,7 @@
             chunk% response(offset+positions,:) = coupling(:,columns(:num_columns)) / &
                spread(row_max(:,nz), 2, num_columns)
          end if
-         call dgbtrf(chunk% n, chunk% n, chunk% kl, chunk% ku, chunk% band, chunk% ldab, chunk% pivots, ierr)
+         call dgbtf2(chunk% n, chunk% n, chunk% kl, chunk% ku, chunk% band, chunk% ldab, chunk% pivots, ierr)
          if (ierr /= 0 .and. chunk% aux_slot > 0) then
             call prepare_chunk(nvar, nz, lower, diag, upper, rhs, coupling, reversed, chunk, tip, ierr)
             return
@@ -421,7 +423,7 @@
          chunk% response(2:first_end,positions) = transpose(first_rhs(:,:num_first))
          chunk% response(first_end+1:,n-local_width+positions) = transpose(second_rhs(:,:num_second))
 
-         call dgbtrf(n, n, chunk% kl, chunk% ku, chunk% band, chunk% ldab, chunk% pivots, ierr)
+         call dgbtf2(n, n, chunk% kl, chunk% ku, chunk% band, chunk% ldab, chunk% pivots, ierr)
          if (ierr /= 0 .and. chunk% aux_slot > 0) then
             ! The auxiliary changes pivot order. Retry the physical band before reporting failure.
             reversed = original_reversed
@@ -705,7 +707,7 @@
 
          call pack_band(nvar, nz, lower, diag, upper, rhs, .false., .false., .false., row_max, chunk, ierr)
          if (ierr /= 0) return
-         call dgbtrf(chunk% n, chunk% n, chunk% kl, chunk% ku, chunk% band, chunk% ldab, chunk% pivots, ierr)
+         call dgbtf2(chunk% n, chunk% n, chunk% kl, chunk% ku, chunk% band, chunk% ldab, chunk% pivots, ierr)
          if (ierr /= 0) return
          x = rhs/row_max
          call dgbtrs('N', chunk% n, chunk% kl, chunk% ku, 1, chunk% band, chunk% ldab, chunk% pivots, x, chunk% n, ierr)
@@ -1016,7 +1018,7 @@
          integer :: j, col, index, pivot_index, length, band_row
          real(dp) :: old_pivot
 
-         ! DGBTRF stores interchanges and the multipliers for each lower sweep
+         ! DGBTF2 stores interchanges and the multipliers for each lower sweep
          ! together. Apply the same pivot-then-update order as DGBTRS.
          if (chunk% kl == 0) return
          band_row = chunk% kl + chunk% ku + 2
