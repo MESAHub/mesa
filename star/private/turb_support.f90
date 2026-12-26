@@ -306,6 +306,8 @@ contains
       real(dp), intent(out), optional :: mlt_vc_eff
       real(dp), intent(in), optional :: min_TDC_L_scale
       type(TDC_luminosity), pointer :: luminosity
+      type(MLT_luminosity), pointer :: face
+      real(dp) :: dgradr_dL
 
       type(auto_diff_real_star_order1) :: &
          Pr, Pg, grav, Hp_for_mlt, Lambda, legacy_Lambda, mixing_length_alpha_ad, gradL, tdc_gradL, beta, &
@@ -439,6 +441,12 @@ contains
             opacity%val < 1d-10 .or. P%val < 1d-20 .or. T%val < 1d-10 .or. Rho%val < 1d-20 &
             .or. m < 1d-10 .or. r%val < 1d-10 .or. cgrav < 1d-10) return
 
+      ! The optional MLT calculation needs a real, positive buoyancy coefficient.
+      nullify(face)
+      if (associated(s% MLT_L) .and. k > 1 .and. k <= s% nz) then
+         if (chiT > 0d0 .and. chiRho > 0d0 .and. Lambda > 0d0) face => s% MLT_L(k)
+      end if
+
       !test_partials = (k == s% solver_test_partials_k)
       test_partials = .false.
       if (k > 0) then
@@ -548,12 +556,12 @@ contains
             luminosity%dY_struct_dlnT_00 = gradT_structure%d1Array(i_lnT_00) - tdc_gradL%d1Array(i_lnT_00)
          end if
 
-      else if (gradr > gradL) then
+      else if (gradr > gradL .or. associated(face)) then
          if (report) write(*,3) 'call set_MLT', k, s% solver_iter
          call set_MLT(MLT_option, mixing_length_alpha_ad, s% Henyey_MLT_nu_param, s% Henyey_MLT_y_param, &
                         chiT, chiRho, Cp, grav, Lambda, rho, Ptot, T, opacity, &
                         gradr, grada, gradL, &
-                        Gamma, gradT, Y_face, conv_vel, D, mixing_type, max_conv_vel, ierr)
+                        Gamma, gradT, Y_face, conv_vel, D, mixing_type, max_conv_vel, ierr, face)
 
 
          if (ierr /= 0) then
@@ -565,19 +573,38 @@ contains
          ! gradr if the resulting gradT would lead to the radiative luminosity approaching the Eddington
          ! limit, or when a density inversion is expected to happen.
          ! This is meant as an implicit alternative to okay_to_reduce_gradT_excess
-         if (s% use_superad_reduction) then
+         if (associated(face)) dgradr_dL = gradr%d1Array(i_L_00)
+         if (s% use_superad_reduction .and. gradr > gradL) then
             call set_superad_reduction
             if (Gamma_factor > 1d0) then
                call set_MLT(MLT_option, mixing_length_alpha_ad, s% Henyey_MLT_nu_param, s% Henyey_MLT_y_param, &
                               chiT, chiRho, Cp, grav, Lambda, rho, Ptot, T, opacity, &
                               gradr_scaled, grada, gradL, &
-                              Gamma, gradT, Y_face, conv_vel, D, mixing_type, max_conv_vel, ierr)
+                              Gamma, gradT, Y_face, conv_vel, D, mixing_type, max_conv_vel, ierr, face)
 
                if (ierr /= 0) then
                   if (s% report_ierr) write(*,*) 'ierr from set_MLT when using superad_reduction'
                   return
                end if
+               if (associated(face)) then
+                  dgradr_dL = gradr_scaled%d1Array(i_L_00)
+                  if (any(Gamma_factor%d1Array /= 0d0)) face%valid = .false.
+               end if
             end if
+         end if
+
+         ! Use the derivative of the gradient actually supplied to MLT.
+         ! This includes rotation, time centering and any fixed reduction.
+         if (associated(face)) then
+            call get_structure_temperature_gradient(s, k, gradT_structure, have_structure_constraint, ierr)
+            if (ierr /= 0) return
+            face%valid = face%valid .and. have_structure_constraint .and. dgradr_dL > 0d0
+            if (face%valid) then
+               face%L0 = 1d0/dgradr_dL
+               face%dY_struct_dlnT_m1 = gradT_structure%d1Array(i_lnT_m1) - gradL%d1Array(i_lnT_m1)
+               face%dY_struct_dlnT_00 = gradT_structure%d1Array(i_lnT_00) - gradL%d1Array(i_lnT_00)
+            end if
+            if (gradr <= gradL) Gamma = 0d0
          end if
       end if
 
@@ -608,6 +635,10 @@ contains
          end if
       end if
 
+      if (associated(face)) then
+         if (mixing_type /= no_mixing .and. mixing_type /= convective_mixing) face%valid = .false.
+      end if
+
       ! If there's too-little mixing to bother, or we hit a bad value, fall back on no mixing.
       if (D%val < s% remove_small_D_limit .or. is_bad(D%val)) then
          if (report) write(*,2) 'D < s% remove_small_D_limit', k, D%val, s% remove_small_D_limit
@@ -619,6 +650,7 @@ contains
       ! We don't check for the using_TDC flag, because mlt is sometimes called when using TDC
       if (k > s% nz - s% TDC_num_innermost_cells_forced_nonturbulent .or. &
             k < s% TDC_num_outermost_cells_forced_nonturbulent) then
+         if (associated(face)) face%valid = .false.
          if (report) write(*,2) 'make TDC center cells non-turbulent', k
          call set_no_mixing()
       end if

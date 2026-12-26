@@ -409,6 +409,8 @@
          integer, intent(in) :: k
          include 'formats'
          if (f >= 0.0d0 .and. f <= 1.0d0) then
+            ! A prescribed gradient also overrides MLT on a radiative face.
+            if (associated(s% MLT_L)) s% MLT_L(k)%valid = .false.
             if (f == 0d0) then
                s% gradT_ad(k) = s% gradr_ad(k)
             else  ! mix

@@ -18,11 +18,19 @@
 ! ***********************************************************************
 
 module MLT
+use const_def, only: dp
 
 implicit none
 
 private
 public :: calc_MLT_Gamma
+
+   ! Coefficients of the local luminosity relation at a steady MLT face.
+   type, public :: MLT_luminosity
+      real(dp) :: Y, gradT, A, a0, L0
+      real(dp) :: dY_struct_dlnT_m1, dY_struct_dlnT_00
+      logical :: valid = .false.
+   end type MLT_luminosity
 
 contains
 
@@ -47,9 +55,10 @@ contains
    !! @param Q Thermodynamic derivative chiT/chiRho in a convection zone.
    !! @param A Ratio of convective to radiative conductivity.
    !! @param Bcubed Driving term in the cubic for Gamma (C&G 14.81).
+   !! @param luminosity Convective coefficients for the Newton correction.
    subroutine calc_MLT_Gamma(MLT_option, mixing_length_alpha, Henyey_MLT_nu_param, &
                              Henyey_MLT_y_param, chiT, chiRho, Cp, grav, Lambda, rho, &
-                             P, T, opacity, gradr, gradL, Gamma, Q, A, Bcubed)
+                             P, T, opacity, gradr, gradL, Gamma, Q, A, Bcubed, luminosity)
       use const_def, only: dp, clight, crad, two_13, four_13, one_third
       use math_lib, only: pow, pow2, pow3, powm1
       use num_lib
@@ -61,6 +70,7 @@ contains
       real(dp), intent(in) :: Henyey_MLT_nu_param, Henyey_MLT_y_param
       type(auto_diff_real_star_order1), intent(out) :: Gamma, Q, A, Bcubed
 
+      type(MLT_luminosity), intent(out), optional :: luminosity
       integer :: i
       real(dp) :: ff1, ff2, ff3, ff4, f, f0, f1, f2, residual, dlnGamma
       type(auto_diff_real_star_order1) :: &
@@ -114,6 +124,12 @@ contains
             A_numerator = A_1*A_2
             A_denom = ff3*crad*clight*pow3(T)
             A = A_numerator/A_denom
+         end if
+
+         if (present(luminosity)) then
+            luminosity%A = A%val
+            luminosity%a0 = a0%val
+            luminosity%valid = A%val > 0d0 .and. a0%val > 0d0
          end if
 
          ! 'B' param  C&G 14.81

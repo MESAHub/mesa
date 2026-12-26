@@ -238,6 +238,9 @@ includes the tangent to this curve. The extra luminosity is
 
 This difference vanishes for a linear radiative relation. It can be
 large when the proposed change in gradient extinguishes convection.
+If :math:`\mathcal{Y}\leq 0 < \mathcal{Y}+\Delta\mathcal{Y}_{\rm N}`,
+extrapolating from braking to growth can overestimate the convective
+luminosity. The solver keeps the ordinary Newton step at that face.
 
 At fixed density and composition, an extra outward luminosity
 :math:`\delta L_k` at face :math:`k` changes the temperature of cell
@@ -277,10 +280,11 @@ Coupling the luminosity correction to composition
 -------------------------------------------------
 
 During rapid burning, a small temperature change can alter the nuclear
-heating appreciably. Set :ref:`reference/controls:turb_couple_L_to_composition`
-to ``.true.`` to include the abundance response in the nonlinear luminosity
-correction. This experimental option is off by default. It requires the
-stellar solver to solve for composition together with the structure.
+heating appreciably. By default :ref:`reference/controls:turb_couple_L_to_composition`
+allows the solver to include the abundance response in the nonlinear
+luminosity correction. This requires abundance equations in the stellar solve.
+For TDC it also requires :ref:`reference/controls:turb_use_nonlinear_L_correction`.
+See :ref:`turb/mlt:The nonlinear luminosity correction` for steady MLT.
 
 The tridiagonal solve above gives the extra changes :math:`z` in
 :math:`L` and :math:`\ln T` at fixed composition. With composition coupling

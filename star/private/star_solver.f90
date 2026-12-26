@@ -174,6 +174,7 @@
          real(dp), dimension(:,:,:), pointer :: lblkF=>null(), dblkF=>null(), ublkF=>null()  ! (nvar,nvar,nz)
 
          type(TDC_luminosity), allocatable, target :: TDC_faces(:)
+         type(MLT_luminosity), allocatable, target :: MLT_faces(:)
          logical :: report_rsp2_flux
          logical :: couple_L_to_composition, corrected_xa
          integer :: rsp2_flux_equ_iter
@@ -182,7 +183,7 @@
             rsp2_flux_Peos(:), rsp2_flux_T(:), rsp2_flux_dY(:), rsp2_flux_linear(:)
 
          call do_solver_work()
-         nullify(s% TDC_L)
+         nullify(s% TDC_L, s% MLT_L)
          if (associated(s% Chi_div_w_ad)) deallocate(s% Chi_div_w_ad, s% Eq_div_w_ad)
          ! Split it this way so we can guarantee cleanup() gets called once do_solver_work finishes
          ! Otherwise all the pointers will leak memory.
@@ -192,21 +193,40 @@
 
          subroutine do_solver_work
             integer :: i_lnT, k_max_dlnT
+            logical :: use_L_correction
             real(dp) :: max_dlnT, dlnT_limit
             include 'formats'
 
             err_msg = ''
 
             nz = s% nz
-            if (s% turb_use_nonlinear_L_correction .and. s% MLT_option == 'TDC' .and. &
-                  s% i_lum > 0 .and. s% i_lnT > 0 .and. .not. s% constant_L .and. &
-                  .not. (s% RSP_flag .or. s% RSP2_flag .or. s% use_other_mlt_results)) then
-               allocate(TDC_faces(nz))
-               s% TDC_L => TDC_faces
-            end if
+            use_L_correction = s% turb_use_nonlinear_L_correction .and. &
+               s% i_lum > 0 .and. s% i_lnT > 0 .and. .not. s% constant_L
             ! A structure-only solve has no abundance rows in the Jacobian.
-            couple_L_to_composition = allocated(TDC_faces) .and. s% turb_couple_L_to_composition .and. &
+            couple_L_to_composition = s% turb_couple_L_to_composition .and. &
                s% species > 0 .and. nvar == s% nvar_hydro + s% species
+            if (s% RSP_flag .or. s% RSP2_flag .or. s% use_other_mlt_results) then
+               couple_L_to_composition = .false.
+            else
+               select case (s% MLT_option)
+               case ('TDC')
+                  if (use_L_correction) then
+                     allocate(TDC_faces(nz))
+                     s% TDC_L => TDC_faces
+                  end if
+                  couple_L_to_composition = couple_L_to_composition .and. use_L_correction
+               case ('Cox', 'Henyey', 'ML1', 'ML2', 'Mihalas')
+                  if (use_L_correction) then
+                     allocate(MLT_faces(nz))
+                     s% MLT_L => MLT_faces
+                  end if
+                  ! A failed trial can use the abundance correction on its own.
+                  couple_L_to_composition = couple_L_to_composition .and. &
+                     s% i_dlnE_dt > 0 .and. s% i_dlnE_dt <= nvar
+               case default
+                  couple_L_to_composition = .false.
+               end select
+            end if
             if (s% u_flag .and. .not. s% RSP2_flag .and. s% MLT_option == 'TDC' .and. &
                   s% TDC_alpha_M > 0d0 .and. s% TDC_include_eturb_in_energy_equation .and. &
                   s% i_dlnE_dt > 0 .and. s% i_dlnE_dt <= nvar) then
@@ -399,7 +419,10 @@
 
                if (report_rsp2_flux) call save_rsp2_flux_correction
 
-               if (allocated(TDC_faces)) call correct_TDC_luminosity
+               if (allocated(TDC_faces)) call correct_luminosity(TDC_faces%valid,TDC_faces%Y,TDC_faces%gradT, &
+                  TDC_faces%dY_struct_dlnT_m1,TDC_faces%dY_struct_dlnT_00)
+               if (allocated(MLT_faces)) call correct_luminosity(MLT_faces%valid,MLT_faces%Y,MLT_faces%gradT, &
+                  MLT_faces%dY_struct_dlnT_m1,MLT_faces%dY_struct_dlnT_00)
 
                call inspectB(s, nvar, soln, ierr)
                if (ierr /= 0) then
@@ -785,6 +808,7 @@
             call prepare_solver_matrix(nvar, xder, ierr)
             if (ierr /= 0) return
             if (associated(s% TDC_L)) s% TDC_L%valid = .false.
+            if (associated(s% MLT_L)) s% MLT_L%valid = .false.
             call eval_equations(s, nvar, ierr)
             if (ierr /= 0) return
             call s% other_after_solver_setmatrix(s% id, ierr)
@@ -807,17 +831,19 @@
          end subroutine prepare_solver_matrix
 
 
-         subroutine correct_TDC_luminosity
+         subroutine correct_luminosity(valid,Y,gradT,dY_m1,dY_00)
             use const_def, only: ln10
             use star_utils, only: unpack_residual_partials
-            use turb, only: TDC_luminosity_correction
+            use turb, only: TDC_luminosity_correction, MLT_luminosity_correction
+            logical, intent(in) :: valid(:)
+            real(dp), intent(in) :: Y(:), gradT(:), dY_m1(:), dY_00(:)
             real(dp) :: dlnT_dL(nz), dL(nz+1), lower(nz), upper(nz)
             real(dp) :: dY_N, dL_dY(nz), dL_extra(nz), dlnT(nz), a, b, diag
             real(dp) :: d_dm1(s% nvar_hydro), d_d00(s% nvar_hydro), d_dp1(s% nvar_hydro)
             real(dp) :: dR_E, scale
             integer :: k, iL, iT, iE, nh
 
-            if (.not. any(TDC_faces%valid)) return
+            if (.not. any(valid)) return
             iL = s% i_lum
             iT = s% i_lnT
             iE = s% i_dlnE_dt
@@ -834,7 +860,7 @@
                   dlnT_dL = s% L_theta_for_velocity_time_centering*dlnT_dL
             end if
 
-            ! Only the difference between the TDC curve and its tangent remains
+            ! Only the difference between the luminosity curve and its tangent remains
             ! to be applied. The stellar Newton correction includes the tangent.
             dL_extra = 0d0
             dL_dY = 0d0
@@ -842,23 +868,25 @@
             upper = 0d0
             !$OMP PARALLEL DO PRIVATE(k,dY_N,a,b,d_dm1,d_d00,d_dp1) SCHEDULE(dynamic,16)
             do k = 2, nz
-               associate (face => TDC_faces(k))
-                  if (.not. face%valid) cycle
-                  ! Other transport prescriptions can replace the TDC gradient.
-                  if (face%Y /= s% Y_face(k) .or. face%gradT /= s% gradT_ad(k)%val) cycle
-                  a = -face%dY_struct_dlnT_m1*dlnT_dL(k-1)
-                  b = face%dY_struct_dlnT_00*dlnT_dL(k)
-                  if (is_bad(a) .or. is_bad(b)) cycle
-                  if (a < 0d0 .or. b < 0d0) cycle
-                  ! Changes in temperature and density can nearly cancel the luminosity term in dY.
-                  call unpack_residual_partials(s, k, nh, s% i_equL, s% Y_face_ad(k), d_dm1, d_d00, d_dp1)
-                  dY_N = dot_product(d_dm1,s% x_scale(1:nh,k-1)*soln(1:nh,k-1)) + &
-                         dot_product(d_d00,s% x_scale(1:nh,k)*soln(1:nh,k))
-                  if (k < nz) dY_N = dY_N + dot_product(d_dp1,s% x_scale(1:nh,k+1)*soln(1:nh,k+1))
-                  dL_extra(k) = TDC_luminosity_correction(face, dY_N, dL_dY(k))
-                  lower(k) = dL_dY(k)*a
-                  upper(k) = dL_dY(k)*b
-               end associate
+               if (.not. valid(k)) cycle
+               ! Other transport prescriptions can replace the convective gradient.
+               if (Y(k) /= s% Y_face(k) .or. gradT(k) /= s% gradT_ad(k)%val) cycle
+               a = -dY_m1(k)*dlnT_dL(k-1)
+               b = dY_00(k)*dlnT_dL(k)
+               if (is_bad(a) .or. is_bad(b)) cycle
+               if (a < 0d0 .or. b < 0d0) cycle
+               ! Changes in temperature and density can nearly cancel the luminosity term in dY.
+               call unpack_residual_partials(s, k, nh, s% i_equL, s% Y_face_ad(k), d_dm1, d_d00, d_dp1)
+               dY_N = dot_product(d_dm1,s% x_scale(1:nh,k-1)*soln(1:nh,k-1)) + &
+                      dot_product(d_d00,s% x_scale(1:nh,k)*soln(1:nh,k))
+               if (k < nz) dY_N = dY_N + dot_product(d_dp1,s% x_scale(1:nh,k+1)*soln(1:nh,k+1))
+               if (allocated(MLT_faces)) then
+                  dL_extra(k) = MLT_luminosity_correction(MLT_faces(k), dY_N, dL_dY(k))
+               else
+                  dL_extra(k) = TDC_luminosity_correction(TDC_faces(k), dY_N, dL_dY(k))
+               end if
+               lower(k) = dL_dY(k)*a
+               upper(k) = dL_dY(k)*b
             end do
             !$OMP END PARALLEL DO
 
@@ -900,8 +928,8 @@
                   if (k > 1) scale = scale + dot_product(abs(lblk(iE,:,k)),abs(soln(:,k-1)))
                   if (k < nz) scale = scale + dot_product(abs(ublk(iE,:,k)),abs(soln(:,k+1)))
                   if (abs(dR_E) <= scale) cycle
-                  ! Reuse the TDC curve and start from the original Newton direction.
-                  call correct_TDC_L_and_composition(dL_extra, dL_dY)
+                  ! Reuse the luminosity curve and start from the original Newton direction.
+                  call correct_L_and_composition(dL_extra, dL_dY, dY_m1, dY_00)
                   return
                end do
             end if
@@ -911,11 +939,11 @@
                soln(iL,k) = soln(iL,k) + dL(k)
                soln(iT,k) = soln(iT,k) + dlnT(k)
             end do
-         end subroutine correct_TDC_luminosity
+         end subroutine correct_luminosity
 
 
-         subroutine correct_TDC_L_and_composition(dL_extra, dL_dY)
-            real(dp), intent(in) :: dL_extra(nz), dL_dY(nz)
+         subroutine correct_L_and_composition(dL_extra, dL_dY, dY_m1, dY_00)
+            real(dp), intent(in) :: dL_extra(nz), dL_dY(nz), dY_m1(:), dY_00(:)
             real(dp), pointer :: lower(:,:,:), diag(:,:,:), upper(:,:,:)
             real(dp), allocatable :: d(:,:), z(:,:)
             integer :: k, i, j, iL, iT, n, row, info
@@ -952,7 +980,7 @@
                diag(row,3:,k) = s% x_scale(j:nvar,k)
                upper(row,:,k) = 0d0
 
-               ! No extra luminosity at the surface or where TDC is inactive.
+               ! No extra luminosity at the surface or where the correction is inactive.
                lower(1,:,k) = 0d0
                diag(1,:,k) = 0d0
                diag(1,1,k) = 1d0
@@ -961,8 +989,8 @@
                ! Linearize the thermal response at the same proposed gradient.
                if (k == 1 .or. dL_dY(k) == 0d0) cycle
                d(1,k) = dL_extra(k)/s% x_scale(iL,k)
-               lower(1,2,k) = -dL_dY(k)*TDC_faces(k)%dY_struct_dlnT_m1*s% x_scale(iT,k-1)/s% x_scale(iL,k)
-               diag(1,2,k) = -dL_dY(k)*TDC_faces(k)%dY_struct_dlnT_00*s% x_scale(iT,k)/s% x_scale(iL,k)
+               lower(1,2,k) = -dL_dY(k)*dY_m1(k)*s% x_scale(iT,k-1)/s% x_scale(iL,k)
+               diag(1,2,k) = -dL_dY(k)*dY_00(k)*s% x_scale(iT,k)/s% x_scale(iL,k)
             end do
             !$OMP END PARALLEL DO
             lower(:,:,1) = 0d0
@@ -976,7 +1004,7 @@
             do k = 1, nz
                soln(cols,k) = soln(cols,k) + z(:,k)
             end do
-         end subroutine correct_TDC_L_and_composition
+         end subroutine correct_L_and_composition
 
 
          subroutine correct_abundances(R0, dR, coeff, f_target, changed)

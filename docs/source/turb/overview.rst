@@ -29,6 +29,13 @@ neutral buoyancy, :math:`\nabla_{\rm L}`, depends on the stability criterion.
   :math:`\nabla_{\rm L} = \nabla_{\rm ad} + B`.
   A positive :math:`B` stabilizes the layer against overturning.
 
+For both steady MLT and local TDC, the stellar solver uses
+:ref:`reference/controls:turb_use_nonlinear_L_correction` by default
+to account for curvature in the luminosity as a function of the
+temperature gradient. With :ref:`reference/controls:turb_couple_L_to_composition`
+also enabled by default, the solver checks whether this correction
+upsets the energy balance before including the abundance response.
+
 .. tab-set::
 
    .. tab-item:: MLT

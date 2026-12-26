@@ -1019,6 +1019,7 @@
 
          real(dp), pointer :: solver_dx(:,:)=>null(), solver_dx1(:)=>null()
          type(TDC_luminosity), pointer :: TDC_L(:) => null() ! current trial, owned by the stellar solver
+         type(MLT_luminosity), pointer :: MLT_L(:) => null() ! current trial, owned by the stellar solver
          type(auto_diff_real_star_order1), pointer :: Chi_div_w_ad(:) => null(), Eq_div_w_ad(:) => null()
          integer :: solver_iter, solver_adjust_iter
          real(dp), pointer :: x_scale(:,:)=>null(), x_scale1(:)=>null()

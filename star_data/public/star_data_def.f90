@@ -30,7 +30,7 @@ module star_data_def
    use net_def, only: Net_General_Info, other_net_derivs_interface
    use colors_def, only: Colors_General_Info
    use auto_diff, only: auto_diff_real_star_order1
-   use turb, only: TDC_luminosity
+   use turb, only: TDC_luminosity, MLT_luminosity
    use star_pgstar, only: pgstar_controls
 
    implicit none

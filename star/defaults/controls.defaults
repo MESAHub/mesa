@@ -2339,15 +2339,17 @@
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
       ! Use the Newton corrections to all the structure variables to predict
-      ! the change in :math:`Y = \nabla_T - \nabla_{\rm L}`. Evaluate the TDC
+      ! the change in :math:`Y = \nabla_T - \nabla_{\rm L}`. Evaluate the total
       ! luminosity at the proposed gradient and subtract the change already
       ! included in the Newton step.
       ! A tridiagonal solve accounts for how the extra luminosity heats one
       ! cell and cools the other. The solver damps the luminosity and temperature
       ! corrections together. The next trial solves for :math:`Y` as usual.
       !
-      ! This option applies to local TDC with either the final or the mean
-      ! turbulent speed. If false, use the ordinary Newton correction.
+      ! This option applies to steady MLT and to local TDC with either the
+      ! final or the mean turbulent speed. Keep the Newton luminosity step
+      ! where the proposed change takes Y from nonpositive to positive.
+      ! If false, use the ordinary Newton correction to the luminosity.
       ! It has no effect on RSP, RSP2 or faces where the superadiabatic
       ! reduction factor varies with the stellar trial.
 
@@ -2364,16 +2366,18 @@
       ! in each cell. If the predicted error exceeds the local energy
       ! balance and the residual tolerance, solve for the
       ! luminosity, temperature and abundance corrections together.
-      ! If a trial fails the residual test, try correcting the abundances
-      ! before reducing the step.
       !
-      ! This experimental option requires abundance equations in the
-      ! stellar solve. Otherwise use the usual tridiagonal correction.
+      ! If a trial fails the residual test, try correcting the abundances
+      ! before reducing the step. Steady MLT can use this abundance correction
+      ! alone. TDC requires ``turb_use_nonlinear_L_correction`` for both corrections.
+      !
+      ! This option requires abundance equations in the stellar solve.
+      ! Otherwise use the usual tridiagonal correction.
       ! The extra storage grows as the square of the number of species.
 
       ! ::
 
-     turb_couple_L_to_composition = .false.
+     turb_couple_L_to_composition = .true.
 
 
       ! include_mlt_corr_to_TDC

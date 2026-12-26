@@ -69,6 +69,40 @@ For small :math:`\Gamma` the cubic term is negligible and radiation
 carries nearly all the luminosity. When the cubic term dominates, convection
 carries nearly all the luminosity in excess of :math:`L_0 \nabla_{\rm L}`.
 
+The nonlinear luminosity correction
+-----------------------------------
+
+When convection weakens, a large Newton step can take a face from
+efficient convection to radiative transport. The tangent to the
+luminosity curve at the convective solution can then give a poor
+estimate of the change in luminosity.
+
+With :ref:`reference/controls:turb_use_nonlinear_L_correction`, the
+solver uses the Newton step to predict the change in
+:math:`Y = \nabla_T-\nabla_{\rm L}`. At fixed :math:`A` and :math:`a_0`,
+the efficiency at the proposed gradient follows directly from
+
+.. math::
+
+   \Gamma(Y) = \frac{A^2 Y}{1/2 + \sqrt{1/4 + A^2 Y}}
+   \quad (Y > 0), \qquad \Gamma(Y) = 0 \quad (Y \leq 0).
+
+This gives the convective luminosity without solving the cubic again.
+The solver adds the difference between the luminosity and its tangent
+and accounts for the :ref:`temperature response of the adjacent cells
+<turb/tdc:The nonlinear luminosity correction>`.
+
+If a radiative face becomes unstable, extrapolating the radiative
+gradient can greatly overestimate :math:`Y`. The solver keeps the Newton
+luminosity step there and evaluates MLT again at the next trial.
+
+During rapid burning, the change in temperature can alter the nuclear
+heating. By default :ref:`reference/controls:turb_couple_L_to_composition`
+enables the same :ref:`energy check and abundance response
+<turb/tdc:Coupling the luminosity correction to composition>` as in TDC.
+With the luminosity correction off, steady MLT can still correct the
+abundances at fixed structure after a failed trial.
+
 Convective velocity and mixing
 ------------------------------
 

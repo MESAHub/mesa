@@ -23,7 +23,7 @@ module turb
    use utils_lib
    use auto_diff
    use tdc_support, only: tdc_info
-   use mlt, only: calc_MLT_Gamma
+   use mlt, only: calc_MLT_Gamma, MLT_luminosity
 
    implicit none
 
@@ -32,6 +32,7 @@ module turb
    public :: set_mlt
    public :: set_tdc
    public :: TDC_luminosity_correction
+   public :: MLT_luminosity, MLT_luminosity_correction
    public :: set_TDC_LNA
    public :: set_semiconvection
 
@@ -476,6 +477,48 @@ module turb
                                  gradT, Y_face, conv_vel, D, mixing_type, ierr)
    end subroutine set_semiconvection
 
+   ! The MLT cubic and zeta = Gamma^3/B^3 give A^2 Y = Gamma*(1 + Gamma).
+   ! At fixed face coefficients, L_conv = L0*a0*Gamma^3/A^2 for Y > 0.
+   real(dp) function MLT_luminosity_correction(face, dY_N, dL_dY_trial) result(dL)
+      use math_lib, only: pow2
+      type(MLT_luminosity), intent(in) :: face
+      real(dp), intent(in) :: dY_N
+      real(dp), intent(out) :: dL_dY_trial
+      real(dp) :: Y_trial, A2, x, Gamma, Gamma_trial, dGamma, dY
+
+      dL = 0d0
+      dL_dY_trial = 0d0
+      if (.not. face%valid) return
+      Y_trial = face%Y + dY_N
+      if (is_bad(Y_trial)) return
+      ! The radiative tangent can greatly overestimate Y at the onset of
+      ! convection. Use it for the thermal response only if Y stays nonpositive.
+      if (face%Y <= 0d0) then
+         if (Y_trial <= 0d0) dL_dY_trial = face%L0
+         return
+      end if
+
+      ! Use the positive root without subtracting nearly equal numbers.
+      A2 = pow2(face%A)
+      x = A2*face%Y
+      Gamma = x/(0.5d0 + sqrt(0.25d0 + x))
+      x = A2*max(0d0,Y_trial)
+      Gamma_trial = x/(0.5d0 + sqrt(0.25d0 + x))
+      dL_dY_trial = face%L0*(1d0 + 3d0*face%a0*pow2(Gamma_trial)/(1d0 + 2d0*Gamma_trial))
+
+      ! Factor out the tangent already included in the Newton step.
+      ! Gamma vanishes at Y = 0 even if the trial lies farther into the radiative region.
+      dY = dY_N
+      if (Y_trial <= 0d0) dY = -face%Y
+      dGamma = A2*dY/(1d0 + Gamma + Gamma_trial)
+      dL = face%L0*face%a0*(pow2(dGamma/face%A)*(Gamma_trial + Gamma*(2d0 + Gamma)/(1d0 + 2d0*Gamma)) + &
+         3d0*pow2(Gamma)*max(0d0,-Y_trial)/(1d0 + 2d0*Gamma))
+      if (is_bad(dL) .or. is_bad(dL_dY_trial)) then
+         dL = 0d0
+         dL_dY_trial = 0d0
+      end if
+   end function MLT_luminosity_correction
+
    !> Calculates the outputs of convective mixing length theory.
    !!
    !! @param MLT_option A string specifying which MLT option to use. Currently supported are Cox, Henyey, ML1, ML2, Mihalas.
@@ -502,10 +545,11 @@ module turb
    !! @param D The chemical diffusion coefficient (cm^2/s).
    !! @param mixing_type Set to convective if convection operates (output).
    !! @param ierr Tracks errors (output).
+   !! @param luminosity Optional local relation for the stellar Newton correction.
    subroutine set_MLT(MLT_option, mixing_length_alpha, Henyey_MLT_nu_param, Henyey_MLT_y_param, &
                      chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, &
                      gradr, grada, gradL, &
-                     Gamma, gradT, Y_face, conv_vel, D, mixing_type, max_conv_vel, ierr)
+                     Gamma, gradT, Y_face, conv_vel, D, mixing_type, max_conv_vel, ierr, luminosity)
       type(auto_diff_real_star_order1), intent(in) :: &
          mixing_length_alpha, chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, gradr, grada, gradL
       character(len=*), intent(in) :: MLT_option
@@ -514,18 +558,24 @@ module turb
       type(auto_diff_real_star_order1), intent(out) :: Gamma, gradT, Y_face, conv_vel, D
       integer, intent(out) :: mixing_type, ierr
 
+      type(MLT_luminosity), intent(out), optional :: luminosity
       type(auto_diff_real_star_order1) :: Q, A, Bcubed, Zeta
 
       ierr = 0
       mixing_type = no_mixing
       call calc_MLT_Gamma(MLT_option, mixing_length_alpha, Henyey_MLT_nu_param, Henyey_MLT_y_param, &
-                          chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, gradr, gradL, Gamma, Q, A, Bcubed)
+                          chiT, chiRho, Cp, grav, Lambda, rho, P, T, opacity, gradr, gradL, Gamma, Q, A, Bcubed, luminosity)
 
       if (Gamma <= 0d0) then
          conv_vel = 0d0
          D = 0d0
          gradT = gradr
          Y_face = gradT - gradL
+         if (present(luminosity)) then
+            luminosity%Y = Y_face%val
+            luminosity%gradT = gradT%val
+            luminosity%valid = gradr <= gradL
+         end if
          return
       end if
 
@@ -555,6 +605,11 @@ module turb
       gradT = (1d0 - Zeta)*gradr + Zeta*gradL  ! C&G 14.79
       Y_face = gradT - gradL
 
+      if (present(luminosity)) then
+         luminosity%Y = Y_face%val
+         luminosity%gradT = gradT%val
+         luminosity%valid = luminosity%valid .and. Zeta < 1d0 .and. Y_face > 0d0
+      end if
       if (Y_face > 0d0) then
          mixing_type = convective_mixing
       end if
