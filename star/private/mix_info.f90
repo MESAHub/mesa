@@ -150,6 +150,15 @@
                s% cdc(k) = s% mlt_cdc(k)
                s% conv_vel(k) = s% mlt_vc(k)
             end do
+            ! A face can mix before convection stops. Keep the final velocity and mixing type.
+            if (s% TDC_use_time_averaged_mixing .and. s% TDC_use_time_averaged_convective_flux .and. &
+                  s% MLT_option == 'TDC' .and. .not. s% use_other_mlt_results) then
+               do k = 2, nz
+                  if (s% mlt_vc_eff(k) <= 0d0 .or. s% mlt_vc_eff(k) == s% mlt_vc(k)) cycle
+                  s% D_mix(k) = s% mlt_mixing_length(k)*s% mlt_vc_eff(k)/3d0
+                  s% cdc(k) = cdc_factor(k)*s% D_mix(k)
+               end do
+            end if
          end if
 
          call check('after get mlt_D')

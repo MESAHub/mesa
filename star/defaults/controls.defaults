@@ -2325,14 +2325,29 @@
       ! If true, local TDC uses the turbulent speed averaged over the timestep
       ! to calculate the convective luminosity. This includes heat transported
       ! before convection stops during the step. If false, TDC uses the final
-      ! turbulent speed. In either case, the final speed sets the chemical
-      ! diffusivity and supplies the initial speed for the next timestep.
+      ! turbulent speed. In either case, the final speed supplies the
+      ! initial speed for the next timestep.
       ! The profile column ``mlt_vc_eff`` gives the velocity for heat transport.
       ! This control has no effect on RSP or RSP2.
 
       ! ::
 
      TDC_use_time_averaged_convective_flux = .true.
+
+      ! TDC_use_time_averaged_mixing
+      ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+      ! By default, local TDC uses the final convective speed to set the
+      ! chemical diffusion coefficient. If true, use the mean speed from
+      ! TDC_use_time_averaged_convective_flux when setting
+      ! :math:`D_{\rm mix} = \Lambda \overline{v}_{\rm c}/3` before the stellar solve.
+      ! A face can mix for part of a timestep even if its final speed is zero.
+      ! The coefficient stays fixed during the Newton iterations.
+      ! This option has no effect with instantaneous flux or TDC_alpha_C = 0.
+
+      ! ::
+
+     TDC_use_time_averaged_mixing = .false.
 
 
       ! turb_use_nonlinear_L_correction

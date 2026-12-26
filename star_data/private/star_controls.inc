@@ -256,6 +256,7 @@
          logical :: TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation, &
             TDC_include_inner_boundary_eddy_viscosity
          logical :: TDC_use_time_averaged_convective_flux
+         logical :: TDC_use_time_averaged_mixing
          logical :: turb_use_nonlinear_L_correction
          logical :: turb_couple_L_to_composition
          logical :: include_mlt_corr_to_TDC

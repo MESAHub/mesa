@@ -202,9 +202,17 @@ are in :math:`{\rm cm\,s^{-1}}`.
   flux, ``set_TDC`` can limit the speed and update :math:`\mathcal{Y}` after the
   search. With ``TDC_alpha_C = 0``, the effective speed is zero and
   radiation carries the luminosity.
-* ``mlt_vc`` gives the final convective speed. It sets the local chemical
-  diffusivity :math:`D_{\rm conv}=\Lambda v_{\rm c}/3` and supplies the starting
-  speed for the next step. In the example, :math:`D_{\rm conv}=0` for both choices.
+* ``mlt_vc`` gives the final convective speed. It supplies the starting
+  speed for the next step and sets the local chemical diffusivity
+  :math:`D_{\rm conv}=\Lambda v_{\rm c}/3` by default.
+
+With averaged heat flux, :ref:`reference/controls:TDC_use_time_averaged_mixing`
+can use the same mean speed for chemical mixing. In the example above,
+the final velocity vanishes but the mean gives a positive diffusivity.
+MESA sets this coefficient before the stellar solve and holds it fixed
+during Newton iterations. A change in stability during the solve can
+therefore change the heat flux while leaving the diffusivity unchanged.
+With instantaneous flux or ``TDC_alpha_C = 0``, mixing uses the final speed.
 
 The profile column ``mlt_Y_face`` gives the TDC solution for
 :math:`\mathcal{Y}`. Averaging changes the luminosity equation and can therefore
