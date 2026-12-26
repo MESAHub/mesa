@@ -1,4 +1,4 @@
-include ../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 # Build
 
@@ -22,11 +22,11 @@ CHECK_RESULTS_GOLDEN := test/test_output
 
 MODULES := ionization_def.mod ionization_lib.mod
 INSTALL_INCLUDES :=
-EXTRACT_DATA_COMMANDS += ../data/ionization_data/.extract-completed
+EXTRACT_DATA_COMMANDS += $(DATA_DIR)/ionization_data/.extract-completed
 
 include $(MAKE_DIR)/Makefile
 
-../data/ionization_data/.extract-completed: test/ionization_data.tar.xz
-	rm -rf ../data/ionization_data
-	tar -xJf test/ionization_data.tar.xz -C ../data
+$(DATA_DIR)/ionization_data/.extract-completed: $(MODULE_PATH_ionization)/test/ionization_data.tar.xz
+	rm -rf $(DATA_DIR)/ionization_data
+	tar -xJf $< -C $(DATA_DIR)
 	touch $@

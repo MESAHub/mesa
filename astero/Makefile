@@ -1,4 +1,4 @@
-include ../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 # Build
 
@@ -35,7 +35,7 @@ endif
 
 SRCS_CHECK = test/src/test_astero.f90 test/src/run_star_extras.f90
 BINTYPE := lib
-INCLUDE_DIRS := -Iprivate -Ipublic -Idefaults
+INCLUDE_DIRS := private public defaults
 
 # Testing
 

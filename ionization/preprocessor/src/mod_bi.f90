@@ -31,6 +31,7 @@ contains
       real(dp), dimension(size) :: y, dydx, yscal
 
       bound_integral = 0.0_dp
+      ylast = 0.0_dp
 
       ! assign initial values to all these variables
 

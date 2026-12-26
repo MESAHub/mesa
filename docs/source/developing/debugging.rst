@@ -405,18 +405,13 @@ Again, the key point of this step is that we're passing up a value
 (``kap_rad``) that we wouldn't normally have access to from star.
 This procedure allows you to debug deep within a module from star.
 
-We changed code in ``kap``, so we need to do ``make`` in
-``star`` and then in the work directory also recompile before we
-restart ``make clean && ./re``.
-
-The output should clearly illustrate that this derivative has the
-wrong sign.  Before making a change that corrects the value of
-``dlnkap_rad_dlnRho``, consider putting what you think the right
-answer is in ``kap_test_partials_dval_dx`` and re-running to check
-that your new expression is OK.  (If you first fix the bad derivative
-at the location of the bug, that change will mean that the newton
-iterations won't be the same any more and you may not hit the same
-conditions and or trigger ``dfridr``.)
+After restarting (``./re``), the output should clearly illustrate that this
+derivative has the wrong sign.  Before making a change that corrects the value
+of ``dlnkap_rad_dlnRho``, consider putting what you think the right answer is
+in ``kap_test_partials_dval_dx`` and re-running to check that your new
+expression is OK.  (If you first fix the bad derivative at the location of the
+bug, that change will mean that the newton iterations won't be the same any
+more and you may not hit the same conditions and or trigger ``dfridr``.)
 
 After you've checked, make the bug fix, turn off the debugging
 options, run your model, and hopefully see improved performance.
@@ -552,12 +547,6 @@ analytic derivative.
          write(*,*) 'set_Psurf_BC', s% solver_test_partials_var
       end if
 
-We changed code in star, so we need to do ``make`` in
-``star`` and then in the work directory also recompile before we
-restart ``make clean && ./re``. We will repeat this recompilation/restart
-process many times, so do it in a way that makes it easy for you do
-over and over.
-
 Since we are now specifying which derivative to check in the code, we
 must also stop selecting the equations/variables in the inlist.
 
@@ -568,7 +557,7 @@ must also stop selecting the equations/variables in the inlist.
 
       solver_test_kap_partials = .false.
 
-After that edit, once you recompile and restart you should see
+After that edit, once you restart you should see
 
 .. code-block:: console
 

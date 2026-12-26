@@ -2,7 +2,7 @@ program neu_plotter
 
    use neu_def
    use neu_lib
-   use const_def, only: dp
+   use const_def, only: dp, ln10
    use const_lib, only: const_init
    use math_lib
    use num_lib, only: dfridr
@@ -36,7 +36,7 @@ program neu_plotter
    integer :: j,k, njs,nks
    real(dp) :: jval, kval
 
-   real(dp) :: var, dvardx_0, dvardx, err, dx_0, xdum
+   real(dp) :: dvardx_0, dvardx, err, dx_0, xdum
    logical :: doing_partial, doing_dfridr, doing_d_dlnd
 
    character(len=4) :: xname, yname

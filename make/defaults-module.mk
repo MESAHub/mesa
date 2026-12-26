@@ -1,24 +1,25 @@
-MAKE_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
-MAKE_DIR := $(MAKE_DIR:/=)
+# Reset parameters
+MODULE_NAME :=
+SRCS :=
+SRCS_GENERATED :=
+INTERNAL_DEPENDS_ON :=
+EXTERNAL_DEPENDS_ON :=
+BINTYPE :=
+LIB_NAMES :=
+MANUAL_LIB :=
+MODULE_PROFILE :=
+INCLUDE_DIRS := public private
+EXEC_NAME :=
 
-ifeq ($(MAKE_DIR),)
-  $(error extracting `make` directory based on defaults-module.mk location failed)
-endif
+SRCS_CHECK :=
+CHECK_RESULTS_GOLDEN :=
+CHECK_DIFF_PROG := diff -b
+# Can be disabled by setting CHECK_FILTER_PROG = cat
+CHECK_FILTER_PROG := grep -Ev "^(write)|(create rate data for)|( read )|( write )|(                           number not already in cache:)"
 
-BUILD_DIR ?= build
-COMPILER ?= gfortran
-VERSION ?= $(file <$(MAKE_DIR)../data/version_number)
-PROFILE ?= release-with-dbg-info
-DYNAMIC ?= no
-WITH_OPENMP ?= yes
-WITH_CRLIBM ?= yes
-ifeq ($(MESA_FPE_CHECKS_ON),1)
-WITH_FPE_CHECKS ?= yes
-else
-WITH_FPE_CHECKS ?= no
-endif
-WITH_GYRE ?= yes
-WITH_ADIPLS ?= yes
-WITH_PGSTAR ?= yes
-WITH_COVERAGE ?= no
-PREFIX ?= $(MAKE_DIR)/..
+MODULES :=
+INSTALL_INCLUDES :=
+
+MODULE_PATH := $(dir $(word $(words ${MAKEFILE_LIST}),1st ${MAKEFILE_LIST}))
+MODULE_PATH := $(MODULE_PATH:/=)
+MODULE_MAKEFILE := $(notdir $(word $(words ${MAKEFILE_LIST}),1st ${MAKEFILE_LIST}))

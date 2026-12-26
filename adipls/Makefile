@@ -1,8 +1,4 @@
-include ../make/defaults-module.mk
-
-FFLAGS += -fno-check=bounds
-
-# Build
+include $(MAKE_DIR)/defaults-module.mk
 
 MODULE_NAME := adipls
 SRCS := adipack.c/adipls/adipls.c.d.f \
@@ -100,12 +96,12 @@ SRCS_CHECK :=
 INTERNAL_DEPENDS_ON := const utils
 EXTERNAL_DEPENDS_ON :=
 BINTYPE = lib
-INCLUDE_DIRS := -Iadipack.c/adipls
+INCLUDE_DIRS := adipack.c/adipls
 MODULES := adipls_callbacks.mod
 # adipls has too much UB, plaster over it by disabling optimizations. If you
 # ever remove this line, make sure that all arrays in common blocks have proper
 # bounds everywhere.
-PROFILE := debug
+MODULE_PROFILE := debug
 
 CHECK_RESULTS_GOLDEN :=
 

@@ -29,9 +29,9 @@ program main
    !======================================================================
    !======================================================================
 
-   real(dp) :: ztr, temp, ne, rho
+   real(dp) :: ztr, temp, ne
    real(dp) :: tmin, tmax, nmin, nmax
-   real(dp) :: cut, cut_max, cut_min
+   real(dp) :: cut_max, cut_min
    real(dp) :: frac, tanh_input, tanh_range
    real(dp) :: z_real, z_elem1, z_elem2
    real(dp) :: zbar_m, zbar_p, z_interp_m, z_interp_p

@@ -2,7 +2,6 @@
 
 import copy
 import numpy as np
-import matplotlib as mpl
 import matplotlib.pyplot as plt
 
 
@@ -32,7 +31,7 @@ ax.set_xlim(Xran.min(), Xran.max())
 ax.set_ylim(Yran.min(), Yran.max())
 
 # set up color map
-cmap = copy.copy(mpl.cm.get_cmap("viridis"))
+cmap = copy.copy(plt.get_cmap("viridis"))
 cmap.set_over("white")
 cmap.set_under("black")
 
