@@ -2050,6 +2050,7 @@
 
 
       subroutine do1_relax_core(s, next, core_avg_rho, core_avg_eps, ierr)
+         use star_utils, only: set_m_and_dm, set_dm_bar
          type (star_info), pointer :: s
          real(dp), intent(in) :: next, core_avg_rho, core_avg_eps
          integer, intent(out) :: ierr
@@ -2058,6 +2059,9 @@
          next_M_center = next*Msun
          s% M_center = next_M_center
          s% xmstar = s% mstar - s% M_center
+         ! Rebuild the radii at fixed density using the new envelope cell masses.
+         call set_m_and_dm(s)
+         call set_dm_bar(s, s% nz, s% dm, s% dm_bar)
          next_R_center = pow(s% M_center/(core_avg_rho*four_thirds_pi),one_third)
          call do1_relax_R_center(s, next_R_center, ierr)
          if (ierr /= 0) return
