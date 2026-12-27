@@ -3833,10 +3833,27 @@
          real(dp), intent(inout) :: du(:,:), eta_du(:,:)
          integer, intent(inout) :: nh
          integer, intent(in) :: nz
-         real(dp) :: a, b, small, large, max_merge_error, min_merge_error, eta, scale, norm, cross
+         real(dp) :: a, b, small, large, max_merge_error, min_merge_error, eta, scale, norm, cross, remaining
          integer :: j, k, pair
 
          if (nh < max_superad_reduction_history) return
+         ! Trim the history to one turnover at each face before merging intervals.
+         do k=1,nz
+            remaining = 1d0
+            do j=1,nh
+               if (du(j,k) >= remaining) then
+                  if (du(j,k) > remaining) then
+                     eta_du(j,k) = remaining*(eta_du(j,k)/du(j,k))
+                     du(j,k) = remaining
+                  end if
+                  du(j+1:nh,k) = 0d0
+                  eta_du(j+1:nh,k) = 0d0
+                  exit
+               end if
+               remaining = remaining - du(j,k)
+            end do
+         end do
+
          min_merge_error = huge(1d0)
          pair = 1
          do j=1,nh-1
