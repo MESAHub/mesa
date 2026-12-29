@@ -27,6 +27,7 @@ op_split_burn_min_T = 1d9
 ! prevent development of radial pulses during advanced burning
       drag_coefficient = 0.9d0
       min_q_for_drag = 0.8d0
+      use_momentum_outer_BC = .true.
 
       set_min_D_mix = .true.
       min_D_mix = 1d-2
@@ -58,6 +59,8 @@ ignore_too_large_correction = .true. ! for conv_vel's
       limit_for_rel_error_in_energy_conservation = 1d-3
       hard_limit_for_rel_error_in_energy_conservation = 1d-2
 
+      delta_lgT_cntr_limit = 0.001
+      delta_lgT_max_limit = 0.001
       delta_XSi_cntr_limit = 0.0025
 
 
