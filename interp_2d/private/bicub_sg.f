@@ -976,10 +976,11 @@
 !  and their derivatives as needed.
 
       integer v,iadr,i,j
-      real sum,z36th,xp,yp,xpi,ypi,xp2,yp2,xpi2,ypi2
+      real sum,xp,yp,xpi,ypi,xp2,yp2,xpi2,ypi2
       real cx,cy,cyd,cxi,cyi,cydi,hx2,hy2,cxd,cxdi
 
-      real, parameter :: sixth = 0.166666666666666667
+      real, parameter :: sixth = 1.0/6.0
+      real, parameter :: z36th = sixth * sixth
 
       real, pointer :: fin(:,:,:)
       fin(0:3,1:inf2,1:ny) => f1(1:4*inf2*ny)
@@ -988,7 +989,6 @@
 !---------------
 !   ...in x direction
 
-      z36th=sixth*sixth
       iadr=0
 
       if(ict(1) <= 2) then

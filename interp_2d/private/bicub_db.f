@@ -1178,6 +1178,7 @@
 !---------------------------------------------------------------------
       real(dp), parameter :: half = 0.5d0
       real(dp), parameter :: sixth = 1d0/6d0
+      real(dp), parameter :: z36th = sixth * sixth
       integer inum,i,ierx
 
 !  error checks
@@ -1411,11 +1412,12 @@ C---------------
 !  and their derivatives as needed.
 
       integer v, i, j, iadr
-      real(dp) sum, z36th
+      real(dp) sum
       real(dp) xp, xpi, xp2, xpi2, yp, ypi, yp2, ypi2
       real(dp) cx, cxi, cxd, cxdi, cy, cyi, cyd, cydi, hx2, hy2
 
       real(dp), parameter :: sixth = 1.d0/6.d0
+      real(dp), parameter :: z36th = sixth * sixth
 
       real(dp), pointer :: fin(:,:,:)
       fin(0:3,1:inf2,1:ny) => f1(1:4*inf2*ny)
@@ -1423,7 +1425,6 @@ C---------------
 C---------------
 !   ...in x direction
 
-      z36th=sixth*sixth
       iadr=0
 
       if(ict(1) <= 2) then
