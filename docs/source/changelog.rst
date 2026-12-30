@@ -263,6 +263,16 @@ partition function is included, and ``r_h1_h1_he4_to_he3_he3`` now has the
 correct 3-body density exponent in ``reactions.list``. Bumped the rates
 cache version from 4 to 5 so cached tables are regenerated.
 
+Fixed ``set_reaction_reverses`` never being called during rates initialization
+and corrected three mismatched reaction pairs in ``rates_reverses.f90``
+(``c13(p,g)n14``/``n14(g,p)c13``, ``o16(p,g)f17``/``f17(g,p)o16``, and
+``o14(a,p)f17``/``f17(p,a)o14``) while removing compound reactions that have
+no REACLIB reverse entry. Results change for users who supply custom rate
+tables in networks with explicit reaction lists (such as ``cno_extras.net``):
+reverse rates are now computed by detailed balance from the user table, and
+providing a table only for the endothermic direction stops with MESA's
+existing error message as in ``add_isos_and_reactions`` networks.
+
 .. note:: Before releasing a new version of MESA, move `Changes in main` to a new section below with the version number as the title, and add a new `Changes in main` section at the top of the file (see ``changelog_template.rst``).
 
 Other Changes

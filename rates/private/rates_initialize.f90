@@ -1169,6 +1169,7 @@
 
 
       subroutine alloc_and_init_reaction_parameters(ierr)
+         use rates_reverses, only: set_reaction_reverses
          integer, intent(out) :: ierr
 
          allocate( &
@@ -1203,6 +1204,8 @@
          std_reaction_Qs(:) = -1d99
          std_reaction_neuQs(:) = -1d99
          weak_lowT_rate(:) = -1d99
+
+         call set_reaction_reverses
 
       end subroutine alloc_and_init_reaction_parameters
 
