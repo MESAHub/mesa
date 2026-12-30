@@ -1751,8 +1751,8 @@
                               [y(ihe3), y(ihe4)],irhe3ag, ipp)
 
             call set_eps_nuc(Qtotal_rcpg - Qneu_rcpg, [y(ic12), y(ih1)],ircpg,icno)
-            call set_eps_nuc(Qtotal_rcpg - Qneu_rnpg, [y(in14), y(ih1)],irnpg,icno)
-            call set_eps_nuc(Qtotal_ropg - Qneu_ropg, [y(io16), y(ih1),rate(ifa)],iropg,icno)
+            call set_eps_nuc(Qtotal_rnpg - Qneu_rnpg, [y(in14), y(ih1),rate(ifa)],irnpg,icno)
+            call set_eps_nuc(Qtotal_ropg - Qneu_ropg, [y(io16), y(ih1)],iropg,icno)
 
             call set_eps_nuc(Qr3alf, [1d0/6d0,y(ihe4), y(ihe4), y(ihe4)],ir3a,i3alf)
 
