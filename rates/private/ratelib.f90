@@ -368,9 +368,8 @@
             0d0, 0d0, &  ! d0, d1
             0d0, 0d0, 0d0, &  ! e0, e1, e2
             term)
-         call rnacre_rev(tf, &  ! a0 T932 exp(-a1/T9)
-            3.392d-10, 149.23d0, &  ! a0, a1
-            rev)
+         ! 2 reactants, 3 products
+         rev = 3.392d-10 * (tf% T9i32) * exp(-149.23d0*(tf% T9i))
          fr    = term
          rr    = rev * term
       end subroutine rate_he3he3_nacre
@@ -651,9 +650,8 @@
             0d0, 0d0, &  ! d0, d1
             9.85d6, 0.576d0, 10.415d0, &  ! e0, e1, e2
             term)
-         call rnacre_rev(tf, &  ! a0 T932 exp(-a1/T9)
-            4.676d0, 201.30d0, &  ! a0, a1
-            rev)
+         ! 2 reactants, 2 products
+         rev = 4.676d0 * exp(-201.30d0*(tf% T9i))
          fr    = term
          rr    = rev * term
       end subroutine rate_li7pa_nacre
@@ -1989,9 +1987,8 @@
             bb  = 1
          end if
          term    = gs * (1 - bb)
-         call rnacre_rev(tf, &  ! a0 T932 exp(-a1/T9)
-            1.660d-1, 46.192d0, &  ! a0, a1
-            rev)
+         ! 2 reactants, 2 products
+         rev = 1.660d-1 * exp(-46.192d0*(tf% T9i))
          fr    = term
          rr    = rev * term
       end subroutine rate_o18pa_nacre
@@ -2102,7 +2099,7 @@
          type (T_Factors) :: tf
          real(dp), intent(in) :: temp
          real(dp), intent(out) :: fr, rr
-         real(dp) :: term, rev, bb, dd, gs
+         real(dp) :: term, rev, bb, dd, gs, fr_jina, rr_jina
 
          if (tf% t9 < lowT9_cutoff) then
             fr = 0; rr = 0; return
@@ -2124,9 +2121,10 @@
          gs   = gs + dd
          bb   = 0.755d0 * exp(-1.755d0*(tf% T9i) - 0.174d0*(tf% T9))
          term = gs * (1 + bb)
-         call rnacre_rev(tf, &  ! a0 T932 exp(-a1/T9)
-            6.538d-1, 94.154d0, &  ! a0, a1
-            rev)
+         ! 2 reactants, 2 products.  f19 has levels at 110 and 197 keV, so take rr/fr from
+         ! reaclib, which includes the partition functions.
+         call rate_f19pa_jina(tf, temp, fr_jina, rr_jina)
+         rev = rr_jina/max(fr_jina, 1d-99)
          fr    = term
          rr    = rev * term
       end subroutine rate_f19pa_nacre
@@ -3654,6 +3652,8 @@
       end subroutine rnacre
 
 
+      ! reverse ratio for captures, i.e. 2 reactants and 1 product.
+      ! the power of T9 is 3/2 (reactants - products), so this isn't for (p,a) etc.
       subroutine rnacre_rev(tf, a0, a1, rev)  ! a0 T932 exp(-a1/T9)
          real(dp), intent(in) :: a0, a1
          real(dp), intent(out) :: rev

@@ -255,6 +255,14 @@ Corrected swapped derivatives of the HELM/ideal-gas EOS blend weight with
 respect to log density and log temperature. See
 `gh-1134 <https://github.com/MESAHub/mesa/pull/1134>`_.
 
+Fixed the temperature dependence of the NACRE reverse rates for
+``li7(p,a)he4``, ``o18(p,a)n15``, ``f19(p,a)o16``, and ``he3(he3,2p)he4``,
+which previously multiplied by ``T9^(3/2)`` as for 2-to-1 captures;
+``f19(p,a)o16`` now takes its reverse ratio from REACLIB so the ``19F``
+partition function is included, and ``r_h1_h1_he4_to_he3_he3`` now has the
+correct 3-body density exponent in ``reactions.list``. Bumped the rates
+cache version from 4 to 5 so cached tables are regenerated.
+
 .. note:: Before releasing a new version of MESA, move `Changes in main` to a new section below with the version number as the title, and add a new `Changes in main` section at the top of the file (see ``changelog_template.rst``).
 
 Other Changes
