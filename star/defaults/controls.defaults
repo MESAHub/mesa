@@ -4385,7 +4385,13 @@
 
       ! + ``'fixed'``:
       !   use a uniform opacity, fixed to the opacity of the outermost cell of the
-      !   interior model
+      !   interior model.
+      !   This underestimates the surface pressure if the opacity rises steeply
+      !   inwards, as it does in cool stars where H- dominates. The error depends on
+      !   metallicity, so a solar calibration of ``mixing_length_alpha`` does not
+      !   remove it for metal-poor dwarfs. Consider ``'varying'`` for such stars
+      !   (see the ``low_z`` test case), and calibrate ``mixing_length_alpha``
+      !   with the same option.
 
       ! + ``'iterated'``:
       !   use a uniform opacity, iterated to be consistent with the final Tsurf and
@@ -11805,6 +11811,22 @@
       ! as needed to prevent causing negative abundances.
       ! Inactive when >= 1d0.
 
+      ! The limit depends on the central temperature, but it is applied in every mixing region
+      ! of the star, including burning shells far from the center, at points closer than
+      ! ``max_delta_m_to_bdy_for_sig_min_factor`` to a boundary of the region.
+      ! The center and the surface count as boundaries.
+      ! ``sig`` is reduced if the flow of a species between two neighboring cells in one
+      ! timestep would exceed 10 percent of its mass in the cell where it is more abundant.
+      ! Only species that are more abundant in the outer of the two cells, with a mass
+      ! fraction of at least 1d-5 there, are tested.
+      ! The reduction therefore depends on the timestep and the mesh.
+      ! It can slow down the mixing in late burning shells and in shell mergers.
+      ! To see if this matters for your model, compare with a run that uses 1d0.
+
+      ! The reduction is not included in ``D_mix`` (profile column ``log_D_mix``).
+      ! The profile column ``log_sig_mix`` shows the value of ``sig`` that is used,
+      ! and ``log_sig_raw_mix`` the value before ``sig_term_limit`` and this limit.
+
       ! ::
 
     sig_min_factor_for_high_Tcenter = 0.01d0
@@ -11813,7 +11835,7 @@
       ! Tcenter_min_for_sig_min_factor_full_on
       ! ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-      ! If Tcenter >= this, factor = ``sig_min_factor_for_neg_abundances``,
+      ! If Tcenter >= this, factor = ``sig_min_factor_for_high_Tcenter``,
       ! this should be > ``Tcenter_max_for_sig_min_factor_full_off``.
 
       ! ::
