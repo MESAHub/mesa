@@ -610,6 +610,7 @@ program test_rates
    call do_test_reverse_coefficients()
    call do_test_nacre_reverse_rates()
    call do_test_reaction_reverses()
+   call do_test_screen_chugunov_low_zbar()
 
    call teardown
 

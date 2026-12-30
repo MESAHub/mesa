@@ -273,6 +273,11 @@ reverse rates are now computed by detailed balance from the user table, and
 providing a table only for the endothermic direction stops with MESA's
 existing error message as in ``add_isos_and_reactions`` networks.
 
+Fixed default Chugunov screening returning unscreened rates (factor 1)
+whenever ``zbar <= 1``, which affected pure hydrogen (``zbar = 1``) and
+neutron-rich mixtures (``0 < zbar < 1``). Screening is now skipped only
+when ``zbar <= 0``.
+
 .. note:: Before releasing a new version of MESA, move `Changes in main` to a new section below with the version number as the title, and add a new `Changes in main` section at the top of the file (see ``changelog_template.rst``).
 
 Other Changes

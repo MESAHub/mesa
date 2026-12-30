@@ -195,5 +195,75 @@ contains
 
    end subroutine do_test_screen
 
+   subroutine do_test_screen_chugunov_low_zbar
+      use math_lib
+
+      type(Screen_Info) :: sc
+      real(dp) :: temp, den, logT, logRho
+      real(dp) :: zs13, zhat, zhat2, lzav, aznut, zs13inv
+      real(dp) :: sc_near, sc_pure, sc_neut, scdt, scdd
+      real(dp) :: y(2), z158(2), ytot, zbar, abar, z2bar
+      integer :: ierr
+
+      ierr = 0
+      temp = 1.5d7
+      den = 150d0
+      logT = log10(temp)
+      logRho = log10(den)
+      zs13 = 0d0
+      zhat = 0d0
+      zhat2 = 0d0
+      lzav = 0d0
+      aznut = 0d0
+      zs13inv = 0d0
+
+      ! Nearly pure H (zbar just above 1)
+      y = [0.999999d0, 1d-6/4d0]
+      z158 = [1d0, pow(2d0, 1.58d0)]
+      ytot = sum(y)
+      abar = 1d0/ytot
+      zbar = (y(1) + 2d0*y(2))/ytot
+      z2bar = (y(1) + 4d0*y(2))/ytot
+      call screen_set_context(sc, temp, den, logT, logRho, zbar, abar, z2bar, &
+                              chugunov_screening, 2, y, z158)
+      call screen_pair(sc, 1d0, 1d0, 1d0, 1d0, chugunov_screening, &
+                       zs13, zhat, zhat2, lzav, aznut, zs13inv, 0d0, sc_near, scdt, scdd, ierr)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+
+      ! Pure H (zbar = 1)
+      y = [1d0, 0d0]
+      ytot = 1d0
+      abar = 1d0
+      zbar = 1d0
+      z2bar = 1d0
+      call screen_set_context(sc, temp, den, logT, logRho, zbar, abar, z2bar, &
+                              chugunov_screening, 2, y, z158)
+      call screen_pair(sc, 1d0, 1d0, 1d0, 1d0, chugunov_screening, &
+                       zs13, zhat, zhat2, lzav, aznut, zs13inv, 0d0, sc_pure, scdt, scdd, ierr)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+
+      ! 90% protons + 10% neutrons (zbar = 0.9 < 1)
+      y = [0.9d0, 0.1d0]
+      z158 = [1d0, 0d0]
+      ytot = 1d0
+      abar = 1d0
+      zbar = 0.9d0
+      z2bar = 0.9d0
+      call screen_set_context(sc, temp, den, logT, logRho, zbar, abar, z2bar, &
+                              chugunov_screening, 2, y, z158)
+      call screen_pair(sc, 1d0, 1d0, 1d0, 1d0, chugunov_screening, &
+                       zs13, zhat, zhat2, lzav, aznut, zs13inv, 0d0, sc_neut, scdt, scdd, ierr)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+
+      if (abs(sc_pure - sc_near) > 1d-4 .or. sc_pure <= 1.03d0 .or. sc_neut <= 1.03d0) then
+         write (*, '(a,3f10.6)') &
+            'do_test_screen_chugunov_low_zbar failed: near/pure/neut =', sc_near, sc_pure, sc_neut
+         call mesa_error(__FILE__, __LINE__)
+      end if
+
+      write (*, '(a)') 'do_test_screen_chugunov_low_zbar passed'
+
+   end subroutine do_test_screen_chugunov_low_zbar
+
 end module test_screen
 

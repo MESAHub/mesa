@@ -3191,3 +3191,4 @@
 
 do_test_nacre_reverse_rates passed
 do_test_reaction_reverses passed
+do_test_screen_chugunov_low_zbar passed
