@@ -350,6 +350,8 @@
          end if
 
          do k=1,nz
+            ! Avoid roundoff from differencing xq when both cell faces are unchanged.
+            if (cell_type(k) == unchanged_type) dq_new(k) = prv% dq(comes_from(k))
             s% dq(k) = dq_new(k)
          end do
          s% dq(nz) = 1d0 - sum(s% dq(1:nz-1))
