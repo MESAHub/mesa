@@ -115,7 +115,7 @@
          end if
 
          ! No free charges to screen things
-         if(sc% zbar<=1d0) return
+         if(sc% zbar<=0d0) return
 
 
          rho = sc% den

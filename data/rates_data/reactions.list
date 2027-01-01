@@ -154,7 +154,7 @@ rco56ec_to_fe56                     1 co56                            =>  1 fe56
  
 rpp_to_he3                          3 h1                              =>  1 he3                                                   0.266800E+00        2    h1    h1                          pp                           p(p,e+nu)h2(p,g)he3
 r_he3_he3_to_h1_h1_he4              2 he3                             =>  2 h1      + 1 he4                                                           2    he3   he3                         pp                           2 he3 => 2 p + he4
-r_h1_h1_he4_to_he3_he3              2 h1      + 1 he4                 =>  2 he3                                                                       2    h1    he4                         pp                           2 p + he4 => 2 he3
+r_h1_h1_he4_to_he3_he3              2 h1      + 1 he4                 =>  2 he3                                                                       3    h1    he4                         pp                           2 p + he4 => 2 he3
 r_c12_pg_n13                        1 c12     + 1 h1                  =>  1 n13                                                                       2    h1    c12                         cno                          c12(p,g)n13
 r_n14_pg_o15                        1 n14     + 1 h1                  =>  1 o15                                                                       2    h1    n14                         cno                          n14(p,g)o15
 r_o16_pg_f17                        1 o16     + 1 h1                  =>  1 f17                                                                       2    h1    o16                         cno                          o16(p,g)f17

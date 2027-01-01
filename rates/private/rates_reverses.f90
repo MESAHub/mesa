@@ -24,6 +24,8 @@
 
       contains
 
+      ! pairs for the predefined reactions that are single reactions in reaclib.
+      ! a rate given by the user as a table also sets the rate of the reverse, by detailed balance.
       subroutine set_reaction_reverses
          use rates_def
 
@@ -51,8 +53,8 @@
          reverse_reaction_id(ir_c12_to_he4_he4_he4) = ir_he4_he4_he4_to_c12
          reverse_reaction_id(ir_he4_he4_he4_to_c12) = ir_c12_to_he4_he4_he4
 
-         reverse_reaction_id(ir_c13_an_o16) = ir_n14_gp_c13
-         reverse_reaction_id(ir_n14_gp_c13) = ir_c13_an_o16
+         reverse_reaction_id(ir_c13_pg_n14) = ir_n14_gp_c13
+         reverse_reaction_id(ir_n14_gp_c13) = ir_c13_pg_n14
 
          reverse_reaction_id(ir_ca40_ag_ti44) = ir_ti44_ga_ca40
          reverse_reaction_id(ir_ti44_ga_ca40) = ir_ca40_ag_ti44
@@ -63,11 +65,11 @@
          reverse_reaction_id(ir_cr48_ga_ti44) = ir_ti44_ag_cr48
          reverse_reaction_id(ir_ti44_ag_cr48) = ir_cr48_ga_ti44
 
-         reverse_reaction_id(ir_f17_ap_ne20) = ir_o16_pg_f17
-         reverse_reaction_id(ir_o16_pg_f17) = ir_f17_ap_ne20
+         reverse_reaction_id(ir_f17_gp_o16) = ir_o16_pg_f17
+         reverse_reaction_id(ir_o16_pg_f17) = ir_f17_gp_o16
 
-         reverse_reaction_id(ir_f17_gp_o16) = ir_o14_ap_f17
-         reverse_reaction_id(ir_o14_ap_f17) = ir_f17_gp_o16
+         reverse_reaction_id(ir_f17_pa_o14) = ir_o14_ap_f17
+         reverse_reaction_id(ir_o14_ap_f17) = ir_f17_pa_o14
 
          reverse_reaction_id(ir_f18_gp_o17) = ir_o17_pg_f18
          reverse_reaction_id(ir_o17_pg_f18) = ir_f18_gp_o17
@@ -125,42 +127,6 @@
 
          reverse_reaction_id(ir_s32_ga_si28) = ir_si28_ag_s32
          reverse_reaction_id(ir_si28_ag_s32) = ir_s32_ga_si28
-
-         reverse_reaction_id(irc12ap_to_o16) = iro16gp_to_c12
-         reverse_reaction_id(iro16gp_to_c12) = irc12ap_to_o16
-
-         reverse_reaction_id(iro16ap_to_ne20) = irne20gp_to_o16
-         reverse_reaction_id(irne20gp_to_o16) = iro16ap_to_ne20
-
-         reverse_reaction_id(irne20ap_to_mg24) = irmg24gp_to_ne20
-         reverse_reaction_id(irmg24gp_to_ne20) = irne20ap_to_mg24
-
-         reverse_reaction_id(irmg24ap_to_si28) = irsi28gp_to_mg24
-         reverse_reaction_id(irsi28gp_to_mg24) = irmg24ap_to_si28
-
-         reverse_reaction_id(irsi28ap_to_s32) = irs32gp_to_si28
-         reverse_reaction_id(irs32gp_to_si28) = irsi28ap_to_s32
-
-         reverse_reaction_id(irs32ap_to_ar36) = irar36gp_to_s32
-         reverse_reaction_id(irar36gp_to_s32) = irs32ap_to_ar36
-
-         reverse_reaction_id(irar36ap_to_ca40) = irca40gp_to_ar36
-         reverse_reaction_id(irca40gp_to_ar36) = irar36ap_to_ca40
-
-         reverse_reaction_id(irca40ap_to_ti44) = irti44gp_to_ca40
-         reverse_reaction_id(irti44gp_to_ca40) = irca40ap_to_ti44
-
-         reverse_reaction_id(irti44ap_to_cr48) = ircr48gp_to_ti44
-         reverse_reaction_id(ircr48gp_to_ti44) = irti44ap_to_cr48
-
-         reverse_reaction_id(ircr48ap_to_fe52) = irfe52gp_to_cr48
-         reverse_reaction_id(irfe52gp_to_cr48) = ircr48ap_to_fe52
-
-         reverse_reaction_id(irfe54ng_to_fe56) = irfe56gn_to_fe54
-         reverse_reaction_id(irfe56gn_to_fe54) = irfe54ng_to_fe56
-
-         reverse_reaction_id(irfe52neut_to_fe54) = irfe54g_to_fe52
-         reverse_reaction_id(irfe54g_to_fe52) = irfe52neut_to_fe54
 
          reverse_reaction_id(ir_li7_pa_he4) = ir_he4_ap_li7
          reverse_reaction_id(ir_he4_ap_li7) = ir_li7_pa_he4

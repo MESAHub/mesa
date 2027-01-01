@@ -421,6 +421,163 @@ contains
       write (*, '(A)')
    end subroutine do_test2_FL_epsnuc_3alf
 
+   subroutine do_test_nacre_reverse_rates()
+      use chem_def
+      use const_def, only: kerg, hbar, avo, pi, mev_to_ergs, amu
+
+      type(T_Factors), target :: tf_rec
+      type(T_Factors), pointer :: tf
+      integer :: rho_exp
+
+      tf => tf_rec
+
+      call check_pair('r_o18_pa_n15', 'r_n15_ap_o18', [ih1, io18], [ihe4, in15], 1d0, 0.35d0)
+      call check_pair('r_f19_pa_o16', 'r_o16_ap_f19', [ih1, if19], [ihe4, io16], 1d0, 0.05d0)
+      call check_pair('r_li7_pa_he4', 'r_he4_ap_li7', [ih1, ili7], [ihe4, ihe4], 2d0, 0.30d0)
+      call check_pair('r_he3_he3_to_h1_h1_he4', 'r_h1_h1_he4_to_he3_he3', &
+                      [ihe3, ihe3], [ih1, ih1, ihe4], 1d0, 0.05d0)
+
+      rho_exp = reaction_ye_rho_exponents(2, rates_reaction_id('r_h1_h1_he4_to_he3_he3'))
+      if (rho_exp /= 2) then
+         write (*, '(a,i3)') 'do_test_nacre_reverse_rates failed: r_h1_h1_he4_to_he3_he3 rho_exp =', rho_exp
+         call mesa_error(__FILE__, __LINE__)
+      end if
+
+      write (*, '(a)') 'do_test_nacre_reverse_rates passed'
+
+   contains
+
+      subroutine check_pair(fwd_name, rev_name, in_isos, out_isos, sym, tol)
+         character(len=*), intent(in) :: fwd_name, rev_name
+         integer, intent(in) :: in_isos(:), out_isos(:)
+         real(dp), intent(in) :: sym, tol
+         real(dp) :: T9, T, fr, rr, ref, q, gfac, ratio
+         integer :: ir_fwd, ir_rev, i, ierr
+
+         T9 = 8.0d0
+         T = T9*1d9
+         call eval_tfactors(tf, log10(T), T)
+         ir_fwd = rates_reaction_id(fwd_name)
+         ir_rev = rates_reaction_id(rev_name)
+         call get_raw_rate(ir_fwd, T, tf, fr, ierr)
+         if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+         call get_raw_rate(ir_rev, T, tf, rr, ierr)
+         if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+
+         gfac = pow(kerg*T*amu/(2d0*pi*hbar*hbar), 1.5d0)/avo
+         q = 0d0
+         ref = sym
+         do i = 1, size(in_isos)
+            ref = ref*stat_weight(in_isos(i), T9)*gfac
+            q = q + chem_isos% mass_excess(in_isos(i))
+         end do
+         do i = 1, size(out_isos)
+            ref = ref/(stat_weight(out_isos(i), T9)*gfac)
+            q = q - chem_isos% mass_excess(out_isos(i))
+         end do
+         ref = ref*exp(-q*mev_to_ergs/(kerg*T))
+
+         ratio = (rr/fr)/ref
+         if (abs(ratio - 1d0) > tol) then
+            write (*, '(a,a,a,es12.4)') &
+               'do_test_nacre_reverse_rates failed for ', trim(rev_name), ' ratio =', ratio
+            call mesa_error(__FILE__, __LINE__)
+         end if
+      end subroutine check_pair
+
+      real(dp) function stat_weight(id, t9_val)
+         integer, intent(in) :: id
+         real(dp), intent(in) :: t9_val
+         integer :: idx
+         real(dp) :: frac
+         idx = min(max(get_partition_fcn_indx(t9_val), 1), npart - 1)
+         frac = (t9_val - Tpart(idx))/(Tpart(idx + 1) - Tpart(idx))
+         stat_weight = (2d0*chem_isos% spin(id) + 1d0)*pow(chem_isos% W(id), 1.5d0)* &
+                       chem_isos% pfcn(idx, id)* &
+                       pow(chem_isos% pfcn(idx + 1, id)/chem_isos% pfcn(idx, id), frac)
+      end function stat_weight
+
+   end subroutine do_test_nacre_reverse_rates
+
+   subroutine do_test_reaction_reverses()
+      type(T_Factors), target :: tf_rec
+      type(T_Factors), pointer :: tf
+      real(dp) :: T, fwd0, rev0, fwd1, rev1, r_val, ratio_err
+      integer :: ierr, k, u
+      character(len=*), parameter :: tmp_table = 'test_o16_pg_f17_x3.dat'
+
+      tf => tf_rec
+
+      if (reverse_reaction_id(ir_c13_pg_n14) /= ir_n14_gp_c13 .or. &
+          reverse_reaction_id(ir_n14_gp_c13) /= ir_c13_pg_n14) then
+         write (*, '(a)') 'do_test_reaction_reverses failed: c13_pg_n14 <-> n14_gp_c13 mismatch'
+         call mesa_error(__FILE__, __LINE__)
+      end if
+
+      if (reverse_reaction_id(ir_o16_pg_f17) /= ir_f17_gp_o16 .or. &
+          reverse_reaction_id(ir_f17_gp_o16) /= ir_o16_pg_f17) then
+         write (*, '(a)') 'do_test_reaction_reverses failed: o16_pg_f17 <-> f17_gp_o16 mismatch'
+         call mesa_error(__FILE__, __LINE__)
+      end if
+
+      if (reverse_reaction_id(ir_o14_ap_f17) /= ir_f17_pa_o14 .or. &
+          reverse_reaction_id(ir_f17_pa_o14) /= ir_o14_ap_f17) then
+         write (*, '(a)') 'do_test_reaction_reverses failed: o14_ap_f17 <-> f17_pa_o14 mismatch'
+         call mesa_error(__FILE__, __LINE__)
+      end if
+
+      if (reverse_reaction_id(ir_c13_an_o16) /= 0 .or. &
+          reverse_reaction_id(ir_f17_ap_ne20) /= 0 .or. &
+          reverse_reaction_id(irc12ap_to_o16) /= 0) then
+         write (*, '(a)') 'do_test_reaction_reverses failed: unexpected reverse_reaction_id'
+         call mesa_error(__FILE__, __LINE__)
+      end if
+
+      T = 1.0d9
+      call eval_tfactors(tf, log10(T), T)
+      call get_raw_rate(ir_o16_pg_f17, T, tf, fwd0, ierr)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+      call get_raw_rate(ir_f17_gp_o16, T, tf, rev0, ierr)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+
+      open (newunit=u, file=tmp_table, status='replace', action='write', iostat=ierr)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+      write (u, '(i5)') 200
+      do k = 1, 200
+         T = exp10(7.0d0 + 3.0d0*dble(k - 1)/199.0d0)
+         call eval_tfactors(tf, log10(T), T)
+         call get_raw_rate(ir_o16_pg_f17, T, tf, r_val, ierr)
+         if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+         write (u, '(2es24.15e3)') T*1d-8, 3.0d0*r_val
+      end do
+      close (u)
+
+      call read_rate_from_file('r_o16_pg_f17', tmp_table, ierr)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+
+      T = 1.0d9
+      call eval_tfactors(tf, log10(T), T)
+      call get_raw_rate(ir_o16_pg_f17, T, tf, fwd1, ierr)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+      call get_raw_rate(ir_f17_gp_o16, T, tf, rev1, ierr)
+      if (ierr /= 0) call mesa_error(__FILE__, __LINE__)
+
+      ! Clean up temporary rate table file and restore default rate evaluation
+      raw_rates_records(ir_o16_pg_f17)% use_rate_table = .false.
+      open (newunit=u, file=tmp_table, status='old', iostat=ierr)
+      if (ierr == 0) close (u, status='delete')
+
+      ratio_err = abs((rev1/fwd1)/(rev0/fwd0) - 1d0)
+      if (abs(fwd1/(3.0d0*fwd0) - 1d0) > 1d-2 .or. ratio_err > 1d-2) then
+         write (*, '(a,es12.4,a,es12.4)') &
+            'do_test_reaction_reverses failed: fwd1/fwd0=', fwd1/fwd0, ' rev1/rev0=', rev1/rev0
+         call mesa_error(__FILE__, __LINE__)
+      end if
+
+      write (*, '(a)') 'do_test_reaction_reverses passed'
+
+   end subroutine do_test_reaction_reverses
+
    subroutine teardown
       call rates_shutdown
    end subroutine teardown
@@ -451,6 +608,9 @@ program test_rates
    call do_test_FL_epsnuc_3alf()
    call do_test_rate_table
    call do_test_reverse_coefficients()
+   call do_test_nacre_reverse_rates()
+   call do_test_reaction_reverses()
+   call do_test_screen_chugunov_low_zbar()
 
    call teardown
 

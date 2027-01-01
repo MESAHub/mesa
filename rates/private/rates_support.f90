@@ -25,7 +25,7 @@
 
       implicit none
 
-      integer, parameter :: cache_version = 4
+      integer, parameter :: cache_version = 5
 
 
       contains

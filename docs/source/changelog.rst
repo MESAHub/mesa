@@ -255,6 +255,29 @@ Corrected swapped derivatives of the HELM/ideal-gas EOS blend weight with
 respect to log density and log temperature. See
 `gh-1134 <https://github.com/MESAHub/mesa/pull/1134>`_.
 
+Fixed the temperature dependence of the NACRE reverse rates for
+``li7(p,a)he4``, ``o18(p,a)n15``, ``f19(p,a)o16``, and ``he3(he3,2p)he4``,
+which previously multiplied by ``T9^(3/2)`` as for 2-to-1 captures;
+``f19(p,a)o16`` now takes its reverse ratio from REACLIB so the ``19F``
+partition function is included, and ``r_h1_h1_he4_to_he3_he3`` now has the
+correct 3-body density exponent in ``reactions.list``. Bumped the rates
+cache version from 4 to 5 so cached tables are regenerated.
+
+Fixed ``set_reaction_reverses`` never being called during rates initialization
+and corrected three mismatched reaction pairs in ``rates_reverses.f90``
+(``c13(p,g)n14``/``n14(g,p)c13``, ``o16(p,g)f17``/``f17(g,p)o16``, and
+``o14(a,p)f17``/``f17(p,a)o14``) while removing compound reactions that have
+no REACLIB reverse entry. Results change for users who supply custom rate
+tables in networks with explicit reaction lists (such as ``cno_extras.net``):
+reverse rates are now computed by detailed balance from the user table, and
+providing a table only for the endothermic direction stops with MESA's
+existing error message as in ``add_isos_and_reactions`` networks.
+
+Fixed default Chugunov screening returning unscreened rates (factor 1)
+whenever ``zbar <= 1``, which affected pure hydrogen (``zbar = 1``) and
+neutron-rich mixtures (``0 < zbar < 1``). Screening is now skipped only
+when ``zbar <= 0``.
+
 .. note:: Before releasing a new version of MESA, move `Changes in main` to a new section below with the version number as the title, and add a new `Changes in main` section at the top of the file (see ``changelog_template.rst``).
 
 Other Changes
