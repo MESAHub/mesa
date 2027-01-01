@@ -1,3 +1,5 @@
+FLAGS_DEPS :=
+
 FLAGS_CODE_SANITY := \
   -Wall \
   -Wextra \
@@ -15,13 +17,17 @@ FFLAGS_TRAMPOLINE := -ftrampoline-impl=heap
 FLAGS_REPRO := -ffp-contract=off
 FFLAGS_PREPROCESSOR := -cpp
 
-ifeq ($(PROFILE),release)
+ifeq ($(MODULE_PROFILE),)
+  MODULE_PROFILE := $(PROFILE)
+endif
+
+ifeq ($(MODULE_PROFILE),release)
   FLAGS_OPT := -O2
   FLAGS_DEBUG :=
-else ifeq ($(PROFILE),release-with-dbg-info)
+else ifeq ($(MODULE_PROFILE),release-with-dbg-info)
   FLAGS_OPT := -O2
   FLAGS_DEBUG := -ggdb
-else ifeq ($(PROFILE),debug)
+else ifeq ($(MODULE_PROFILE),debug)
   FLAGS_OPT := -Og
   FLAGS_DEBUG := -ggdb
 else
@@ -38,7 +44,23 @@ endif
 FFLAGS_COMPAT := -fno-sign-zero
 FFLAGS_FREE := -ffree-form -fimplicit-none
 FFLAGS_FIXED := -ffixed-form
-FLAGS_DEPS := $(call pkg-config,--cflags,$(EXTERNAL_DEPENDS_ON) $(INTERNAL_DEPENDS_ON)) $(INCLUDE_DIRS)
+
+define pkg-config-flags
+$(BUILD_DIR_MODULE)/pkg-config-cflags: | $(BUILD_DIR_MODULE)/.
+	echo "$$(call pkg-config,--cflags,$(EXTERNAL_DEPENDS_ON))" > $$@
+
+$(BUILD_DIR_MODULE)/pkg-config-libs: | $(BUILD_DIR_MODULE)/.
+	echo "$$(call pkg-config, --libs,$($(MODULE_NAME)_REC_EXTERNAL_DEPENDS_ON))" > $$@
+endef
+
+$(eval $(pkg-config-flags))
+
+define include-flags
+  -I$(BUILD_DIR_$(1))/include
+endef
+
+FLAGS_DEPS := `cat $(BUILD_DIR_MODULE)/pkg-config-cflags` $(call map,include-flags,$(INTERNAL_DEPENDS_ON)) $(addprefix -I$(MODULE_PATH)/,$(INCLUDE_DIRS))
+LIB_DEP_ARGS := `cat $(BUILD_DIR_MODULE)/pkg-config-libs`
 
 ifeq ($(WITH_COVERAGE),yes)
   FLAGS_COVERAGE := --coverage
@@ -63,13 +85,12 @@ FFLAGS_FIXED := $(FFLAGS_SHARED) $(FFLAGS_FIXED) $(FFLAGS)
 _FFLAGS := $(FFLAGS_SHARED) $(FFLAGS_FREE) $(FFLAGS)
 _CFLAGS := $(FLAGS_CODE_SANITY) $(FLAGS_REPRO) $(FLAGS_OPT) $(FLAGS_DEBUG) $(FLAGS_DEPS) $(FLAGS_OPENMP) $(FLAGS_COVERAGE) $(CFLAGS)
 
-PREPROCESS := gfortran -cpp -E
-FCOMPILE := gfortran $(_FFLAGS) -c
-FCOMPILE_MODULE := gfortran $(_FFLAGS) -w -c -fsyntax-only
-FCOMPILE_FIXED := gfortran $(FFLAGS_FIXED) -c
-FCOMPILE_MODULE_FIXED:= gfortran $(FFLAGS_FIXED) -w -c -fsyntax-only
-CCOMPILE := gcc $(_CFLAGS) -c
-LIB_DEP_ARGS := $(call pkg-config, --libs,$(EXTERNAL_DEPENDS_ON)) $(call pkg-config, --libs --static,$(INTERNAL_DEPENDS_ON))
+$(MODULE_NAME)_PREPROCESS := gfortran -cpp -E
+$(MODULE_NAME)_FCOMPILE := gfortran $(_FFLAGS) -c
+$(MODULE_NAME)_FCOMPILE_MODULE := gfortran $(_FFLAGS) -w -c -fsyntax-only
+$(MODULE_NAME)_FCOMPILE_FIXED := gfortran $(FFLAGS_FIXED) -c
+$(MODULE_NAME)_FCOMPILE_MODULE_FIXED:= gfortran $(FFLAGS_FIXED) -w -c -fsyntax-only
+$(MODULE_NAME)_CCOMPILE := gcc $(_CFLAGS) -c
 LIB_TOOL_STATIC := ar rcs
 LIB_TOOL_DYNAMIC := gfortran -shared $(FLAGS_OPENMP) $(FLAGS_COVERAGE) -o
 EXECUTABLE := gfortran $(FLAGS_OPENMP) $(FLAGS_COVERAGE)

@@ -1,4 +1,4 @@
-include ../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 # Build
 
@@ -40,7 +40,7 @@ SRCS_CHECK = test/src/test_eos.f90 \
 INTERNAL_DEPENDS_ON := const math utils chem num auto_diff interp_1d interp_2d
 EXTERNAL_DEPENDS_ON :=
 BINTYPE := lib
-INCLUDE_DIRS := -Iprivate -Ipublic -Idefaults
+INCLUDE_DIRS := private public defaults
 
 # Testing
 
@@ -50,29 +50,29 @@ CHECK_RESULTS_GOLDEN := test/test_output
 
 MODULES := eos_def.mod eos_lib.mod
 INSTALL_INCLUDES := public/helm_def.dek
-EXTRACT_DATA_COMMANDS += ../data/eosFreeEOS_data/.extract-completed ../data/eosCMS_data/.extract-completed ../data/eosDT_data/.extract-completed ../data/eosPC_support_data/.extract-completed
+EXTRACT_DATA_COMMANDS += $(DATA_DIR)/eosFreeEOS_data/.extract-completed $(DATA_DIR)/eosCMS_data/.extract-completed $(DATA_DIR)/eosDT_data/.extract-completed $(DATA_DIR)/eosPC_support_data/.extract-completed
 
 include $(MAKE_DIR)/Makefile
 
-../data/eosFreeEOS_data/.extract-completed: eosFreeEOS_data.tar.xz
-	rm -rf ../data/eosFreeEOS_data/
-	rm -rf ../data/eosDT_data/cache/
-	tar -xJf eosFreeEOS_data.tar.xz -C ../data
+$(DATA_DIR)/eosFreeEOS_data/.extract-completed: $(MODULE_PATH_eos)/eosFreeEOS_data.tar.xz
+	rm -rf $(DATA_DIR)/eosFreeEOS_data/
+	rm -rf $(DATA_DIR)/eosDT_data/cache/
+	tar -xJf $(MODULE_PATH_eos)/eosFreeEOS_data.tar.xz -C $(DATA_DIR)
 	touch $@
 
-../data/eosCMS_data/.extract-completed: eosCMS_data.tar.xz
-	rm -rf ../data/eosCMS_data/
-	tar -xJf eosCMS_data.tar.xz -C ../data
+$(DATA_DIR)/eosCMS_data/.extract-completed: $(MODULE_PATH_eos)/eosCMS_data.tar.xz
+	rm -rf $(DATA_DIR)/eosCMS_data/
+	tar -xJf $(MODULE_PATH_eos)/eosCMS_data.tar.xz -C $(DATA_DIR)
 	touch $@
 
-../data/eosDT_data/.extract-completed: eosDT_data.tar.xz helm_table.dat.xz
-	rm -rf ../data/eosDT_data/
-	tar -xJf eosDT_data.tar.xz -C ../data
-	xz --decompress --keep --stdout helm_table.dat.xz > ../data/eosDT_data/helm_table.dat
+$(DATA_DIR)/eosDT_data/.extract-completed: $(MODULE_PATH_eos)/eosDT_data.tar.xz $(MODULE_PATH_eos)/helm_table.dat.xz
+	rm -rf $(DATA_DIR)/eosDT_data/
+	tar -xJf $(MODULE_PATH_eos)/eosDT_data.tar.xz -C $(DATA_DIR)
+	xz --decompress --keep --stdout $(MODULE_PATH_eos)/helm_table.dat.xz > $(DATA_DIR)/eosDT_data/helm_table.dat
 	touch $@
 
-../data/eosPC_support_data/.extract-completed:
-	rm -rf ../data/eosPC_support_data
-	mkdir -p ../data/eosPC_support_data
-	mkdir -p ../data/eosPC_support_data/cache
+$(DATA_DIR)/eosPC_support_data/.extract-completed:
+	rm -rf $(DATA_DIR)/eosPC_support_data
+	mkdir -p $(DATA_DIR)/eosPC_support_data
+	mkdir -p $(DATA_DIR)/eosPC_support_data/cache
 	touch $@

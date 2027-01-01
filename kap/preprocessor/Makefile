@@ -1,4 +1,4 @@
-include ../../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 MODULE_NAME := kap-preprocessor
 SRCS := src/co_enhanced.f90 \
@@ -10,36 +10,29 @@ SRCS := src/co_enhanced.f90 \
 	src/kap_support.f90 \
 	src/opal_type1.f \
 	src/opal_type2.f
-SRCS_CHECK :=
-INTERNAL_DEPENDS_ON := kap
-EXTERNAL_DEPENDS_ON :=
-CHECK_RESULTS_GOLDEN :=
-INCLUDE_DIRS := -Isrc
-
-# Install
-
-MODULES :=
-INSTALL_INCLUDES :=
+INTERNAL_DEPENDS_ON := const utils math chem eos interp_1d interp_2d kap
+INCLUDE_DIRS := src
 BINTYPE := executable
 
-include ../../make/Makefile
+include $(MAKE_DIR)/Makefile
 
-$(BUILD_DIR_MODULE)/kap_input_data/: kap_input_data.tar.xz
-	tar -xf kap_input_data.tar.xz -C $(BUILD_DIR_MODULE)
+$(BUILD_DIR_kap-preprocessor)/kap_input_data/.extract-completed: $(MODULE_PATH_kap-preprocessor)/kap_input_data.tar.xz
+	tar -xf $< -C $(BUILD_DIR_MODULE)
+	touch $@
 
-$(BUILD_DIR_MODULE)/ags09/: AESOPUS/aesopus_ags09.tar.xz
-	mkdir -p $@
-	tar -xf AESOPUS/aesopus_ags09.tar.xz -C $@
+$(BUILD_DIR_kap-preprocessor)/ags09/.extract-completed: $(MODULE_PATH_kap-preprocessor)/AESOPUS/aesopus_ags09.tar.xz
+	mkdir -p $(dir $@)
+	tar -xf $< -C $(dir $@)
+	touch $@
 
-$(BUILD_DIR_MODULE)/logT_points_Fe $(BUILD_DIR_MODULE)/logT_points_highT_8.0 $(BUILD_DIR_MODULE)/logT_points_highT_8.7 $(BUILD_DIR_MODULE)/logT_points_lowT_2.7 $(BUILD_DIR_MODULE)/logT_points_lowT_3.0 $(BUILD_DIR_MODULE)/logT_points_lowT_Freedman11:
-	cp $(notdir $@) $@
+KAP_LOGT_POINTS := $(BUILD_DIR_kap-preprocessor)/logT_points_Fe $(BUILD_DIR_kap-preprocessor)/logT_points_highT_8.0 $(BUILD_DIR_kap-preprocessor)/logT_points_highT_8.7 $(BUILD_DIR_kap-preprocessor)/logT_points_lowT_2.7 $(BUILD_DIR_kap-preprocessor)/logT_points_lowT_3.0 $(BUILD_DIR_kap-preprocessor)/logT_points_lowT_Freedman11
 
-logT_points: $(BUILD_DIR_MODULE)/logT_points_Fe $(BUILD_DIR_MODULE)/logT_points_highT_8.0 $(BUILD_DIR_MODULE)/logT_points_highT_8.7 $(BUILD_DIR_MODULE)/logT_points_lowT_2.7 $(BUILD_DIR_MODULE)/logT_points_lowT_3.0 $(BUILD_DIR_MODULE)/logT_points_lowT_Freedman11
-
+$(KAP_LOGT_POINTS):
+	cp $(MODULE_PATH_kap-preprocessor)/$(notdir $@) $@
 
 define kap
 @echo kap-preprocessor $1 $2 $3
-@cd $(BUILD_DIR_MODULE); $(OBJ_OUT) $(CURDIR)/$1 $2 $3
+@cd $(BUILD_DIR_MODULE); bin/kap-preprocessor $(MODULE_PATH_kap-preprocessor)/$1 $2 $3
 endef
 
 define kap-fixed-metal
@@ -80,10 +73,10 @@ $(call kap,$1,0.428844,0)
 endef
 
 define kap-oplib
-python $(CURDIR)/spline_OPLIB_tables.py $(BUILD_DIR_MODULE)/kap_input_data/oplib/$1/ $(BUILD_DIR_MODULE)/data/kap_data/
+python $(MODULE_PATH_kap-preprocessor)/spline_OPLIB_tables.py $(BUILD_DIR_kap-preprocessor)/kap_input_data/oplib/$1/ $(BUILD_DIR_kap-preprocessor)/data/kap_data/
 endef
 
-build-data: $(BUILD_DIR_MODULE)/kap_input_data/ logT_points $(OBJ_OUT) | $(BUILD_DIR_MODULE)/data/kap_data/
+$(BUILD_DIR_kap-preprocessor)/.data-build-completed: $(BUILD_DIR_kap-preprocessor)/kap_input_data/.extract-completed $(KAP_LOGT_POINTS) $(OBJ_OUT) | $(BUILD_DIR_kap-preprocessor)/data/kap_data/.
 	# As of r8118 file is empty kap_input_data/opal/A05+Ne
 	# do_one inlist_a05+Ne
 # This is broken (SIGFPE due to negative opacity), 1.0 is way outside the table
@@ -131,18 +124,20 @@ build-data: $(BUILD_DIR_MODULE)/kap_input_data/ logT_points $(OBJ_OUT) | $(BUILD
 
 	$(call kap-fixed-metal,inlist_lowT_fa05_mb22)
 
-	cp -r $(BUILD_DIR_MODULE)/kap_input_data/wichita/AAG21_lowT_MESA_tables/*  $(BUILD_DIR_MODULE)/data/kap_data/
-	cp condtabl.data $(BUILD_DIR_MODULE)/data/kap_data/
+	cp -r $(BUILD_DIR_kap-preprocessor)/kap_input_data/wichita/AAG21_lowT_MESA_tables/*  $(BUILD_DIR_kap-preprocessor)/data/kap_data/
+	cp $(MODULE_PATH_kap-preprocessor)/condtabl.data $(BUILD_DIR_kap-preprocessor)/data/kap_data/
 
-$(BUILD_DIR_MODULE)/AESOPUS_AGSS09.h5: $(BUILD_DIR_MODULE)/ags09/
-	cd $(BUILD_DIR_MODULE); python $(CURDIR)/AESOPUS/aesopus.py $(CURDIR)/AESOPUS/AGSS09.yml
+	touch $@
 
-build-aesopus: $(BUILD_DIR_MODULE)/AESOPUS_AGSS09.h5
+$(BUILD_DIR_kap-preprocessor)/AESOPUS_AGSS09.h5: $(MODULE_PATH_kap-preprocessor)/AESOPUS/aesopus.py $(MODULE_PATH_kap-preprocessor)/AESOPUS/AGSS09.yml $(BUILD_DIR_kap-preprocessor)/ags09/.extract-completed
+	cd $(BUILD_DIR_kap-preprocessor); python $(MODULE_PATH_kap-preprocessor)/AESOPUS/aesopus.py $(MODULE_PATH_kap-preprocessor)/AESOPUS/AGSS09.yml
 
-export-data:
-	rm -f ../kap_data.tar ../kap_data.tar.xz ../AESOPUS_AGSS09.h5
-	tar -cRf ../kap_data.tar -C $(BUILD_DIR_MODULE)/data kap_data
-	xz ../kap_data.tar
-	cp $(BUILD_DIR_MODULE)/AESOPUS_AGSS09.h5 ..
+build-aesopus: $(BUILD_DIR_kap-preprocessor)/AESOPUS_AGSS09.h5
 
-.PHONY: build-data export-data
+kap-export-data: $(BUILD_DIR_kap-preprocessor)/.data-build-completed $(BUILD_DIR_kap-preprocessor)/AESOPUS_AGSS09.h5
+	rm -f $(MODULE_PATH_kap)/kap_data.tar $(MODULE_PATH_kap)/kap_data.tar.xz $(MODULE_PATH_kap)/AESOPUS_AGSS09.h5
+	tar -cRf $(MODULE_PATH_kap)/kap_data.tar -C $(BUILD_DIR_kap-preprocessor)/data kap_data
+	xz $(MODULE_PATH_kap)/kap_data.tar
+	cp $(BUILD_DIR_kap-preprocessor)/AESOPUS_AGSS09.h5 $(MODULE_PATH_kap)
+
+.PHONY: kap-export-data

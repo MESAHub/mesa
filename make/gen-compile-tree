@@ -1,139 +1,169 @@
-#!/usr/bin/env perl
-use feature 'signatures';
-use strict;
-use warnings "all";
-use File::Basename;
-use Getopt::Long;
+#!/usr/bin/env python3
 
-Getopt::Long::Configure ("bundling_values", "ignorecase_always");
-GetOptions('i=s', \my @include_dirs);
+from pathlib import Path
+from os import environ
+from textwrap import dedent
+import re
 
-# ARGV will now only contain the main source files
 
-my %include_files;
+class IncludeFile:
+    def __init__(self, real_location: Path, ref_location: str) -> None:
+        self.real_location = real_location
+        self.ref_location = ref_location
 
-my $build_dir_module = $ENV{'BUILD_DIR_MODULE'};
-my $install_includes = $ENV{'INSTALL_INCLUDES'};
-my $modules = $ENV{'MODULES'};
 
-foreach my $include_dir (@include_dirs) {
-    opendir my $include_dir_handle, $include_dir or do { warn "Could not open $include_dir"; next };
-    foreach my $include_file (readdir $include_dir_handle) {
-        $include_files{$include_file} = "$include_dir/$include_file";
-    }
-    closedir $include_dir_handle;
+module_name = environ["MODULE_NAME"]
+module_path = Path(environ["MODULE_PATH"])
+build_dir = Path(environ["BUILD_DIR"])
+module_include_locs = environ["MODULE_INCLUDE_LOCS"]
+srcs = environ["SRCS"].split()
+srcs_generated = environ["SRCS_GENERATED"].split()
+build_dir_ref = f"$(BUILD_DIR_{module_name})"
+module_path_ref = f"$(MODULE_PATH_{module_name})"
+
+dep_provided_modules = environ["DEP_PROVIDED_MODULES"].split()
+
+includes = {}
+mod_files = {Path(mod).name: mod for mod in dep_provided_modules}
+
+for module, include_path in (
+    x.split(":") for x in environ["DEP_MODULES_INCLUDE"].split()
+):
+    for file in Path(include_path).iterdir():
+        if not file.is_dir():
+            includes[file.name] = IncludeFile(
+                file, f"$(BUILD_DIR_{module})/include/{file.name}"
+            )
+
+for loc in module_include_locs.split():
+    for file in (module_path / loc).iterdir():
+        if not file.is_dir():
+            includes[file.name] = IncludeFile(
+                file, f"{module_path_ref}/{loc}/{file.name}"
+            )
+
+
+class Node:
+    def __init__(
+        self,
+        outputs,
+        dependencies,
+        unresolved_dependencies,
+    ) -> None:
+        self.outputs = outputs
+        self.dependencies = dependencies
+        self.unresolved_dependencies = unresolved_dependencies
+
+
+def process_file(filename: Path):
+    output_files = set()
+    dependencies = set()
+    potential_internal_deps = set()
+    handles = [iter(filename.read_text().splitlines())]
+
+    while handles:
+        fh = handles.pop()
+
+        for line in fh:
+            line = line.strip()
+
+            m = re.fullmatch(r"module\s+([^\s!]*)\s*(!.*)?", line)
+            if m:
+                current_mod = m.group(1).lower()
+                output_files.add(f"{build_dir_ref}/modules/{current_mod}.mod")
+                continue
+
+            m = re.match(r"module\s+(subroutine|function)", line)
+            if m:
+                output_files.add(f"{build_dir_ref}/modules/{current_mod}.smod")
+                continue
+
+            m = re.match(r"use\s+([^\s,]*)", line)
+            if m:
+                try:
+                    dependencies.add(mod_files[f"{m.group(1).lower()}.mod"])
+                except KeyError:
+                    potential_internal_deps.add(
+                        f"{build_dir_ref}/modules/{m.group(1).lower()}.mod"
+                    )
+                continue
+
+            m = re.fullmatch(r"submodule\s+\((?:[^:]*:)*([^\)])\)\s+(.*)", line)
+            if m:
+                current_mod = m.group(2).lower()
+                dependencies.add(f"{build_dir_ref}/modules/{m.group(1).lower()}.smod")
+                output_files.add(f"{build_dir_ref}/modules/{current_mod}.mod")
+                continue
+
+            m = re.match("#?include (?:'|\")([^'\"]*)(?:'|\")", line)
+            if m:
+                try:
+                    include_data = includes[m.group(1)]
+                except KeyError:
+                    continue
+
+                handles.append(fh)
+                dependencies.add(include_data.ref_location)
+                fh = iter(include_data.real_location.read_text().splitlines())
+                continue
+
+    return Node(
+        output_files,
+        dependencies - output_files,
+        potential_internal_deps - output_files,
+    )
+
+
+parsed_data = {Path(file): process_file(module_path / file) for file in srcs}
+parsed_generated_data = {
+    Path(file): process_file(build_dir / file) for file in srcs_generated
 }
+all_outputs = set.union(
+    set(),
+    *(d.outputs for d in parsed_data.values()),
+    *(d.outputs for d in parsed_generated_data.values()),
+)
 
 
-sub trim {
-   return $_[0] =~ s/^\s+|\s+$//rg;
-}
+def write_results(data, is_generated):
+    for filename, file_info in data.items():
+        obj = f"{build_dir_ref}/{filename.with_suffix('.o')}"
+        obj_dir = f"{build_dir_ref}/{filename.parent}"
+        module_dir = f"{build_dir_ref}/modules"
+        scratch_dir = f"{build_dir_ref}/scratch"
 
-my @provided_modules;
-my @parsed_files;
+        if filename.suffix == ".f90":
+            compiler = "FCOMPILE"
+            module_compiler = "FCOMPILE_MODULE"
+        else:
+            compiler = "FCOMPILE_FIXED"
+            module_compiler = "FCOMPILE_MODULE_FIXED"
 
-sub process_file ($filename) {
-    my %output_files;
-    my %not_found_mod_dependency;
-    my %dependency;
-    my $current_mod = '';
-    my $has_submod = 0;
+        if is_generated:
+            ref = build_dir_ref
+        else:
+            ref = module_path_ref
 
-    open(my $fh, '<:encoding(UTF-8)', $filename) or die "Could not open file '$filename' $!";
+        print(
+            dedent(f"""\
+        # {filename}
 
-    my @handles = ($fh);
+        {obj}.anc: {ref}/{filename} {" ".join(file_info.dependencies)} {" ".join(file_info.unresolved_dependencies & all_outputs)} {build_dir_ref}/pkg-config-cflags | {module_dir}/. {obj_dir}/.
+        \t@echo {module_compiler} {ref}/{filename} \\
+        \t      && $({module_name}_{module_compiler}) {ref}/{filename} -J {module_dir}
+        \t@touch $@
 
-    while (@handles) {
-        my $fh = pop(@handles);
-        while (my $line = <$fh>) {
-            $line = trim($line);
-            if ($line =~ /^module ([^\s!]*)\s*(!.*)?$/i) {
-                $current_mod = lc $1;
-                $output_files{"$build_dir_module/modules/$current_mod.mod"} = undef;
-                $has_submod = 0;
-            } elsif ($line =~ /^module\s+(subroutine|function)/i and !$has_submod) {
-                $output_files{"$build_dir_module/modules/$current_mod.smod"} = undef;
-                $has_submod = 1;
-            } elsif ($line =~ /^use\s+([^\s,]*)/i) {
-                my $mod = lc $1;
-                if (exists $include_files{"$mod.mod"}) {
-                    $dependency{$include_files{"$mod.mod"}} = undef;
-                } else {
-                    $not_found_mod_dependency{"$build_dir_module/modules/$mod.mod"} = undef;
-                }
-            } elsif ($line =~ /^submodule\s+\((?:[^:]*:)*([^\)])\)\s+(.*)$/i) {
-                my $parent_mod = lc $1;
-                $current_mod = lc $2;
-                $dependency{"$build_dir_module/modules/$parent_mod.smod"} = undef;
-                $output_files{"$build_dir_module/modules/$current_mod.mod"} = undef;
-                $has_submod = 0;
-            } elsif ($line =~ /^include (?:'|")([^'"]*)(?:'|")/i) {
-                push(@handles, $fh);
-                my $inc_file = $include_files{$1} or do { warn "Could not find include file $1"; next };
-                $dependency{$inc_file} = undef;
-                open(my $fh2, '<:encoding(UTF-8)', $inc_file) or die "Could not open file '$inc_file' $!";
-                $fh = $fh2;
-            }
-        }
-    }
+        {" ".join(file_info.outputs)}: {obj}.anc ;
 
-    my @not_found_mod_dependency = grep { !exists $output_files{$_} } keys %not_found_mod_dependency;
+        {obj}: {obj}.anc | {obj_dir}/. {scratch_dir}/.
+        \t@rm -rf {scratch_dir}/{filename}
+        \t@mkdir -p {scratch_dir}/{filename}
+        \t@echo {compiler} {ref}/{filename}\\
+        \t      && $({module_name}_{compiler}) {ref}/{filename} -o {obj} -I {module_dir} -J {scratch_dir}/{filename}
+        \t@rm -rf {scratch_dir}/{filename}
+                """)
+        )
 
-    push(@provided_modules, keys %output_files);
-    push(@parsed_files, [$filename, [ keys %output_files ], \@not_found_mod_dependency, [ keys %dependency ]]);
-}
 
-sub output_make ($filename, $output_files, $not_found_mod_dependency, $dependency) {
-    my @output_files = @$output_files;
-    my @not_found_mod_dependency = @$not_found_mod_dependency;
-    my @dependency = @$dependency;
-    foreach my $mod (@not_found_mod_dependency) {
-        foreach my $othermod (@provided_modules) {
-            if ($mod eq $othermod) {
-                push(@dependency, $mod);
-            }
-        }
-    }
-
-    my $obj = "$build_dir_module/$filename";
-    $obj =~ s{$build_dir_module/$build_dir_module}{$build_dir_module};
-    $obj =~ s/(.*)\.([^\.]*)/$1.o/;
-    my $obj_dir = dirname($obj);
-    my $obj_fname = basename($obj);
-    my $compiler = "FCOMPILE";
-    my $module_compiler = "FCOMPILE_MODULE";
-
-    if ($filename =~ /(.*).f$/) {
-        $compiler = "FCOMPILE_FIXED";
-        $module_compiler = "FCOMPILE_MODULE_FIXED";
-    }
-
-    print <<~"MAKEFILE"
-    $obj.anc : $filename ${ \join(" ", @dependency) } | \$(MODULE_DIR)/. $obj_dir/.
-    \t\@touch \$@
-    \t\@echo $module_compiler $filename && \$($module_compiler) $filename -J \$(MODULE_DIR)
-    ${ \join(" ", @output_files) } : $obj.anc ;
-    $obj :  $filename ${ \join(" ", @dependency) } | \$(SCRATCH_DIR)/. $obj_dir/. \$(MODULE_DIR)/.
-    \t\@rm -rf \$(SCRATCH_DIR)/$obj_fname/
-    \t\@mkdir \$(SCRATCH_DIR)/$obj_fname/
-    \t\@echo $compiler $filename && \$($compiler) $filename -o $obj -I \$(MODULE_DIR) -J \$(SCRATCH_DIR)/$obj_fname/
-    \t\@rm -rf \$(SCRATCH_DIR)/$obj_fname/
-    MAKEFILE
-}
-
-foreach my $file (@ARGV) {
-    process_file($file);
-}
-
-foreach my $pars (@parsed_files) {
-    my ($filename, $output_files, $not_found_mod_dependency, $dependency) = @$pars;
-    output_make($filename, $output_files, $not_found_mod_dependency, $dependency)
-}
-
-foreach my $f (split " ","$install_includes $modules") {
-    my $basename_f = basename($f);
-    print <<~"MAKEFILE"
-    $build_dir_module/include/$basename_f : $f | $build_dir_module/include/.
-    \tcp \$^ \$@
-    MAKEFILE
-}
+write_results(parsed_data, is_generated=False)
+write_results(parsed_generated_data, is_generated=True)

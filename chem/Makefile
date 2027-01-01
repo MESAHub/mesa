@@ -1,4 +1,4 @@
-include ../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 # Build
 
@@ -21,11 +21,11 @@ CHECK_RESULTS_GOLDEN := test/test_output
 
 MODULES := chem_def.mod chem_lib.mod
 INSTALL_INCLUDES :=
-EXTRACT_DATA_COMMANDS += ../data/chem_data/.extract-completed
+EXTRACT_DATA_COMMANDS += $(DATA_DIR)/chem_data/.extract-completed
 
 include $(MAKE_DIR)/Makefile
 
-../data/chem_data/.extract-completed: data $(wildcard data/*)
-	rm -rf ../data/chem_data
-	cp -r data ../data/chem_data
+$(DATA_DIR)/chem_data/.extract-completed: $(MODULE_PATH_chem)/data $(wildcard $(MODULE_PATH_chem)/data/*)
+	rm -rf $(DATA_DIR)/chem_data
+	cp -r $(MODULE_PATH_chem)/data $(DATA_DIR)/chem_data
 	touch $@

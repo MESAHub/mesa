@@ -359,12 +359,6 @@ program kap_plotter
       end do
    end do
 
-
-   ! deallocate the eos tables
-   call Shutdown_eos(eos_handle)
-
-   deallocate(net_iso, chem_id)
-
    if (ierr /= 0) then
       write(*,*) 'bad result from kap_get'
       call mesa_error(__FILE__,__LINE__)
@@ -400,16 +394,6 @@ contains
 
    end subroutine Setup_eos
 
-
-   subroutine Shutdown_eos(handle)
-      use eos_def
-      use eos_lib
-      integer, intent(in) :: handle
-      call free_eos_handle(handle)
-      call eos_shutdown
-   end subroutine Shutdown_eos
-
-
    subroutine Setup_kap(handle)
       ! allocate and load the kap tables
       use kap_def
@@ -434,16 +418,6 @@ contains
       end if
 
    end subroutine Setup_kap
-
-
-   subroutine Shutdown_kap(handle)
-      use kap_def
-      use kap_lib
-      integer, intent(in) :: handle
-      call free_kap_handle(handle)
-      call kap_shutdown
-   end subroutine Shutdown_kap
-
 
    subroutine Set_Composition
 

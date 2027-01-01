@@ -82,7 +82,6 @@ contains
          end subroutine derivs
       end interface
 
-      integer :: int
       real(dp) :: errmax, dx, dxtemp, xnew
       real(dp), dimension(size(y)) :: yerr, ytemp
 

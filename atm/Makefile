@@ -1,4 +1,4 @@
-include ../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 # Build
 
@@ -25,11 +25,11 @@ CHECK_RESULTS_GOLDEN := test/test_output
 
 MODULES := atm_def.mod atm_lib.mod
 INSTALL_INCLUDES :=
-EXTRACT_DATA_COMMANDS += ../data/atm_data/.extract-completed
+EXTRACT_DATA_COMMANDS += $(DATA_DIR)/atm_data/.extract-completed
 
 include $(MAKE_DIR)/Makefile
 
-../data/atm_data/.extract-completed: atm_data $(wildcard atm_data/*)
-	rm -rf ../data/atm_data
-	cp -r atm_data ../data/atm_data
+$(DATA_DIR)/atm_data/.extract-completed: $(MODULE_PATH_atm)/atm_data $(wildcard $(MODULE_PATH_atm)/atm_data/*)
+	rm -rf $(DATA_DIR)/atm_data
+	cp -r $(MODULE_PATH_atm)/atm_data $(DATA_DIR)/atm_data
 	touch $@

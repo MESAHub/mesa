@@ -1,4 +1,4 @@
-include ../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 # Build
 
@@ -35,7 +35,7 @@ SRCS_CHECK = \
 INTERNAL_DEPENDS_ON := const utils math auto_diff num chem interp_1d interp_2d forum eos
 EXTERNAL_DEPENDS_ON :=
 BINTYPE := lib
-INCLUDE_DIRS := -Iprivate -Ipublic -Idefaults
+INCLUDE_DIRS := private public defaults
 
 # Testing
 
@@ -44,14 +44,14 @@ CHECK_RESULTS_GOLDEN := test/test_output
 # Install
 
 MODULES := kap_def.mod kap_lib.mod
-EXTRACT_DATA_COMMANDS += ../data/kap_data/.extract-completed
+EXTRACT_DATA_COMMANDS += $(DATA_DIR)/kap_data/.extract-completed
 
 include $(MAKE_DIR)/Makefile
 
-../data/kap_data/.extract-completed: kap_data.tar.xz kapcn_data.txz AESOPUS_AGSS09.h5
-	rm -rf ../data/kap_data
-	mkdir -p ../data/kap_data
-	tar -xJf kap_data.tar.xz -C ../data
-	tar -xJf kapcn_data.txz -C ../data
-	cp AESOPUS_AGSS09.h5 ../data/kap_data
+$(DATA_DIR)/kap_data/.extract-completed: $(MODULE_PATH_kap)/kap_data.tar.xz $(MODULE_PATH_kap)/kapcn_data.txz $(MODULE_PATH_kap)/AESOPUS_AGSS09.h5
+	rm -rf $(DATA_DIR)/kap_data
+	mkdir -p $(DATA_DIR)/kap_data
+	tar -xJf $(MODULE_PATH_kap)/kap_data.tar.xz -C $(DATA_DIR)
+	tar -xJf $(MODULE_PATH_kap)/kapcn_data.txz -C $(DATA_DIR)
+	cp $(MODULE_PATH_kap)/AESOPUS_AGSS09.h5 $(DATA_DIR)/kap_data
 	touch $@

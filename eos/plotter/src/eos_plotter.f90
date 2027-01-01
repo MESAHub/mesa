@@ -4,6 +4,7 @@ program eos_plotter
    use eos_lib, only: eos_ptr, eosDT_get
    use chem_def
    use chem_lib
+   use const_def, only: dp, crad, ln10
    use const_lib, only: const_init
    use math_lib
    use num_lib, only : dfridr
@@ -118,6 +119,8 @@ program eos_plotter
    ! check i_var
    if ((i_var < 0) .or. (i_var > num_eos_basic_results)) then
       call mesa_error(__FILE__,__LINE__,'invalid value of i_var')
+   elseif (i_var == 0) then
+      write(iounit,*) "Regions"
    else
 
       if (doing_dfridr) then

@@ -1,4 +1,4 @@
-include ../make/defaults-module.mk
+include $(MAKE_DIR)/defaults-module.mk
 
 # Build
 
@@ -67,7 +67,7 @@ endif
 SRCS_CHECK = test/src/test_binary.f90 test/src/run_star_extras.f90
 INTERNAL_DEPENDS_ON := const utils math net interp_1d interp_2d auto_diff chem rates num star_data star
 BINTYPE := lib
-INCLUDE_DIRS := -Iprivate -Ipublic -Idefaults
+INCLUDE_DIRS := private public defaults
 
 # Testing
 
