@@ -531,6 +531,7 @@
 !# Mixing
    !mixing_type ! mixing types are defined in mesa/const/public/const_def   
    !log_D_mix ! log10 diffusion coefficient for mixing in units of cm^2/second (Eulerian)
+      ! does not include the limits on sig (see sig_min_factor_for_high_Tcenter); compare log_sig_mix
    !log_D_mix_non_rotation
    !log_D_mix_rotation
 
@@ -878,7 +879,7 @@
    !zFe ! mass fraction of "Fe" = Fe+Co+Ni
    !log_zFe
    !dPdr_dRhodr_info
-   !log_sig_raw_mix
+   !log_sig_raw_mix ! as log_sig_mix, before sig_term_limit and sig_min_factor_for_high_Tcenter
 
    !d_u_div_rmid
    !d_u_div_rmid_start
