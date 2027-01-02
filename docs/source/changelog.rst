@@ -85,6 +85,13 @@ conserving total angular momentum. See
 Bug Fixes
 ---------
 
+Fixed the CNO energy generation category in ``approx21`` networks, where
+``14N(p,..)12C`` used the Q value of ``12C -> 14N`` and the ``ifa`` branching
+factor was applied to ``16O + p`` instead of ``14N + p``. Previously,
+``cno`` and ``power_h_burn`` were 13--18% too low during CNO burning and
+``power_z_burn`` absorbed the difference while total ``eps_nuc`` was
+unchanged.
+
 Fixed an issue where ``fe_core_infall_limit`` did not work for models
 using ``u_flag`` with ``report_max_infall_inside_fe_core = .true.``
 (the default). This bug affected ``r25.12.1`` and ``r26.4.1``.

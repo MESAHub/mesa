@@ -1751,8 +1751,8 @@
                               [y(ihe3), y(ihe4)],irhe3ag, ipp)
 
             call set_eps_nuc(Qtotal_rcpg - Qneu_rcpg, [y(ic12), y(ih1)],ircpg,icno)
-            call set_eps_nuc(Qtotal_rcpg - Qneu_rnpg, [y(in14), y(ih1)],irnpg,icno)
-            call set_eps_nuc(Qtotal_ropg - Qneu_ropg, [y(io16), y(ih1),rate(ifa)],iropg,icno)
+            call set_eps_nuc(Qtotal_rnpg - Qneu_rnpg, [y(in14), y(ih1),rate(ifa)],irnpg,icno)
+            call set_eps_nuc(Qtotal_ropg - Qneu_ropg, [y(io16), y(ih1)],iropg,icno)
 
             call set_eps_nuc(Qr3alf, [1d0/6d0,y(ihe4), y(ihe4), y(ihe4)],ir3a,i3alf)
 
@@ -1983,49 +1983,71 @@
 
 
          subroutine approx21_d_epsneu_dy( &
-               y, rate, &
+               y, rate, dratdumdy1, fII, &
                Qneu_rpp, Qneu_rpp2, Qneu_rpp3, &
                Qneu_rcpg, Qneu_rnpg, Qneu_ropg, &
+               Qneu_rpen, Qneu_rnep, &
+               Qneu_rni56ec, Qneu_rco56ec, Qneu_rfe56ec, &
+               fe56ec_fake_factor_in, min_T, temp, &
                d_epsneu_dy, plus_co56, ierr)
             use const_def, only: Qconv
-            real(dp), dimension(:), intent(in) :: y, rate
-            real(dp), intent(in) :: &
+            real(dp), dimension(:), intent(in) :: y, rate, dratdumdy1
+            real(dp), intent(in) :: fII, &
                Qneu_rpp, Qneu_rpp2, Qneu_rpp3, &
-               Qneu_rcpg, Qneu_rnpg, Qneu_ropg
+               Qneu_rcpg, Qneu_rnpg, Qneu_ropg, &
+               Qneu_rpen, Qneu_rnep, &
+               Qneu_rni56ec, Qneu_rco56ec, Qneu_rfe56ec, &
+               fe56ec_fake_factor_in, min_T, temp
             real(dp), intent(inout) :: d_epsneu_dy(:)
             logical, intent(in) ::  plus_co56
             integer, intent(out) :: ierr
 
-            real(dp) :: fII
+            real(dp) :: fe56ec_fake_factor
 
             ierr = 0
 
-            fII = 0.5d0  ! fix this
+            fe56ec_fake_factor = eval_fe56ec_fake_factor(fe56ec_fake_factor_in, min_T, temp)
 
             d_epsneu_dy(1:species(plus_co56)) = 0d0
 
             d_epsneu_dy(ih1) = Qconv*( &
                Qneu_rpp * y(ih1) * rate(irpp) + &  ! rpp_to_he3
                Qneu_rcpg * y(ic12) * rate(ircpg) + &  ! C of CNO
-               Qneu_rnpg * y(in14) * rate(irnpg) + &  ! N of CNO
-               Qneu_ropg * y(io16) * rate(iropg))  ! O of CNO
+               Qneu_rnpg * y(in14) * rate(irnpg) * rate(ifa) + &  ! N of CNO
+               Qneu_rnpg * y(in14) * y(ih1) * dratdumdy1(irnpg) * rate(ifa) + &
+               Qneu_ropg * y(io16) * rate(iropg) + &  ! O of CNO
+               Qneu_ropg * y(io16) * y(ih1) * dratdumdy1(iropg) + &
+               Qneu_rpen * rate(irpen))
 
             d_epsneu_dy(ihe3) = Qconv*( &
                Qneu_rpp2 * y(ihe4) * rate(irhe3ag) * fII + &  ! r34_pp2
                Qneu_rpp3 * y(ihe4) * rate(irhe3ag) * (1d0-fII))  ! r34_pp3
 
-            d_epsneu_dy(ihe4) = Qconv*( &
-               Qneu_rpp2 * y(ihe3) * rate(irhe3ag) * fII + &  ! r34_pp2
-               Qneu_rpp3 * y(ihe3) * rate(irhe3ag) * (1d0-fII))  ! r34_pp3
+            d_epsneu_dy(ihe4) = Qconv* &
+               (Qneu_rpp2 * fII + Qneu_rpp3 * (1d0-fII)) * &  ! r34_pp2 and r34_pp3
+               y(ihe3) * (rate(irhe3ag) + y(ihe4) * dratdumdy1(irhe3ag))
 
             d_epsneu_dy(ic12) = Qconv* &
                Qneu_rcpg * y(ih1) * rate(ircpg)  ! C of CNO
 
             d_epsneu_dy(in14) = Qconv* &
-               Qneu_rnpg * y(ih1) * rate(irnpg)  ! N of CNO
+               Qneu_rnpg * y(ih1) * rate(irnpg) * rate(ifa)  ! N of CNO
 
             d_epsneu_dy(io16) = Qconv* &
                Qneu_ropg * y(ih1) * rate(iropg)  ! O of CNO
+
+            d_epsneu_dy(iprot) = Qconv * Qneu_rpen * rate(irpen)
+
+            d_epsneu_dy(ineut) = Qconv * Qneu_rnep * rate(irnep)
+
+            d_epsneu_dy(ife56) = Qconv * Qneu_rfe56ec * fe56ec_fake_factor * rate(irn56ec)
+
+            if (plus_co56) then
+               d_epsneu_dy(ini56) = Qconv * Qneu_rni56ec * rate(irn56ec)
+               d_epsneu_dy(ico56) = Qconv * Qneu_rco56ec * rate(irco56ec)
+            else
+               d_epsneu_dy(ini56) = Qconv * (Qneu_rni56ec + Qneu_rco56ec) * rate(irn56ec)
+            end if
 
          end subroutine approx21_d_epsneu_dy
 

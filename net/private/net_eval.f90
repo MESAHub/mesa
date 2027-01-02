@@ -347,7 +347,7 @@
          integer :: ierr
 
          integer :: ci, i, j, num_isos
-         real(dp) :: Z_plus_N
+         real(dp) :: Z_plus_N, Qtotal_rfe56ec, Qneu_rfe56ec
 
          ierr = 0
 
@@ -413,14 +413,19 @@
          if (ierr /= 0) return
          n% d_eps_nuc_dRho = n% deps_total_dRho - n% deps_neu_dRho
 
+         call get_Qs_rfe56ec(n, Qtotal_rfe56ec, Qneu_rfe56ec)
+
          call approx21_d_epsneu_dy( &
-            n% y, n% rate_screened, &
+            n% y, n% rate_screened, n% dratdumdy1, n% fII, &
             n% reaction_neuQs(irpp_to_he3), &
             n% reaction_neuQs(ir34_pp2), &
             n% reaction_neuQs(ir34_pp3), &
             n% reaction_neuQs(irc12_to_n14), &
             n% reaction_neuQs(irn14_to_c12), &
             n% reaction_neuQs(iro16_to_n14), &
+            n% reaction_neuQs(irprot_to_neut), n% reaction_neuQs(irneut_to_prot), &
+            n% reaction_neuQs(irni56ec_to_co56), n% reaction_neuQs(irco56ec_to_fe56), Qneu_rfe56ec, &
+            g% fe56ec_fake_factor, g% min_T_for_fe56ec_fake_factor, n% temp, &
             n% d_epsneu_dy, &
             g% add_co56_to_approx21,  ierr)
          if (ierr /= 0) return
